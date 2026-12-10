@@ -256,6 +256,11 @@ config file, a test fixture, an environment variable, or a commit. Read them thr
 the X11 client and fails instantly on this Mac (`failed to open display`; XQuartz is not
 installed) — a failure that looks like a connection problem and is not.
 
+**Live testing & profiling:** Arthur wrote the original 1997 Hydra RDP client MCS/GCC/T.123
+layer — engage at spec depth. For live `mdrdp` tests on `quench`, use user `ano` (avoids
+keychain prompts) with direct stdin invocation (`deltic timeout` swallows stdin). Headless
+profiling uses `samply`'s offline load API.
+
 ## Version policy
 
 Standard fleet rule: **integration owns exactly one version bump**; task branches never
