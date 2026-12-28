@@ -218,6 +218,17 @@ impl KnownHosts {
         self.entries.remove(host).is_some()
     }
 
+    /// Drop `host`'s pin from the store at `path`, but only while it is still `expected`.
+    /// A pin replaced since the caller read it was never the one the user agreed to drop.
+    pub fn forget_exact(path: &Path, host: &str, expected: Fingerprint) -> Result<(), TrustError> {
+        let mut store = Self::load(path)?;
+        if store.get(host) == Some(expected) {
+            store.forget(host);
+            store.save(path)?;
+        }
+        Ok(())
+    }
+
     pub fn save(&self, path: &Path) -> Result<(), TrustError> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
@@ -417,6 +428,27 @@ mod tests {
     fn rejects_short_and_non_hex_fingerprints() {
         assert!(Fingerprint::from_hex("abcd").is_err());
         assert!(Fingerprint::from_hex(&"z".repeat(64)).is_err());
+    }
+
+    #[test]
+    fn forget_exact_drops_only_the_pin_it_was_shown() {
+        let path = tmpdir().join("forget-exact");
+        let (a, b) = (
+            Fingerprint::from_hex(FP_A).unwrap(),
+            Fingerprint::from_hex(FP_B).unwrap(),
+        );
+        let mut store = KnownHosts::default();
+        store.insert("temper:3389", a);
+        store.insert("quench:3389", a);
+        store.save(&path).unwrap();
+
+        KnownHosts::forget_exact(&path, "temper:3389", b).unwrap();
+        assert_eq!(KnownHosts::load(&path).unwrap().get("temper:3389"), Some(a));
+
+        KnownHosts::forget_exact(&path, "temper:3389", a).unwrap();
+        let store = KnownHosts::load(&path).unwrap();
+        assert_eq!(store.get("temper:3389"), None);
+        assert_eq!(store.get("quench:3389"), Some(a), "other pins survive");
     }
 
     #[test]

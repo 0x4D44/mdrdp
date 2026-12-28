@@ -7,6 +7,7 @@
 //! `danger` bar across the top. Everything reads `theme` tokens.
 
 use crate::shell::widgets;
+use crate::trust::Fingerprint;
 use crate::ui::theme;
 use egui::{Align2, Color32, CornerRadius, Frame, Margin, RichText, Sense, Stroke, vec2};
 
@@ -31,7 +32,7 @@ pub enum FailureKind {
     SignInRejected,
     /// "Port refused" — ECONNREFUSED.
     PortRefused,
-    /// "Certificate CHANGED" — danger variant, deliberately without an accept path.
+    /// "Certificate CHANGED" — danger variant; can forget the old pin, never accept the new one.
     CertificateChanged,
     /// Anything else: generic failure dialog with the error verbatim.
     Other,
@@ -641,11 +642,38 @@ pub fn changed_fingerprints(error: &str) -> Option<(String, String)> {
     Some((pinned.to_owned(), presented.to_owned()))
 }
 
-/// The Certificate CHANGED dialog: danger variant, Close only — deliberately no
-/// accept path. The pin is forgotten in Settings ▸ Certificate trust, nowhere else.
-pub fn certificate_changed(ctx: &egui::Context, failure: &ConnectFailure) -> bool {
+/// The `host:port` key and pin that a CHANGED refusal was checked against.
+fn refused_pin(error: &str) -> Option<(String, Fingerprint)> {
+    let (_, rest) = error.split_once("certificate for ")?;
+    let (host, _) = rest.split_once(" has CHANGED")?;
+    let (pinned, _) = changed_fingerprints(error)?;
+    let pin = Fingerprint::from_hex(pinned.strip_prefix("sha256:")?).ok()?;
+    Some((host.to_owned(), pin))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CertChangedAction {
+    None,
+    Close,
+    /// Drop this pin and reconnect, so the new certificate gets the first-sight prompt.
+    ForgetPin {
+        host: String,
+        pin: Fingerprint,
+    },
+}
+
+/// The Certificate CHANGED dialog: danger variant. It never accepts the new certificate;
+/// it can only forget the old pin, behind a second press tracked by `confirming`.
+pub fn certificate_changed(
+    ctx: &egui::Context,
+    failure: &ConnectFailure,
+    confirming: &mut bool,
+) -> CertChangedAction {
     let fingerprints = changed_fingerprints(&failure.error);
-    let (_, close) = dialog(
+    let refused = refused_pin(&failure.error);
+    let can_forget = refused.is_some();
+    let armed = *confirming;
+    let (_, action) = dialog(
         ctx,
         "certificate-changed",
         560.0,
@@ -662,7 +690,7 @@ pub fn certificate_changed(ctx: &egui::Context, failure: &ConnectFailure) -> boo
             });
             ui.label(
                 RichText::new(
-                    "The host is presenting a different certificate from the one pinned. That is what a reinstalled host looks like — and also what an interception looks like. This connection will not proceed.",
+                    "The host is presenting a different certificate from the one pinned. That is what a renewed certificate or a reinstalled host looks like — and also what an interception looks like. This connection will not proceed.",
                 )
                 .font(theme::sans(12.0))
                 .color(theme::DANGER_BODY),
@@ -699,25 +727,51 @@ pub fn certificate_changed(ctx: &egui::Context, failure: &ConnectFailure) -> boo
                 }
             }
             ui.label(
-                RichText::new(
-                    "If the change is legitimate, forget the pin in Settings ▸                      Certificate trust and connect again.",
-                )
+                RichText::new(if armed {
+                    "Forget the old pin? mdrdp will reconnect and ask you to approve the certificate it is shown. Compare that fingerprint with the host's own before you pin it."
+                } else {
+                    "Windows renews its own certificate every few months. If you expected this change, forget the old pin."
+                })
                 .font(theme::sans(12.0))
-                .color(theme::TEXT_MUTED),
+                .color(if armed {
+                    theme::DANGER_BODY
+                } else {
+                    theme::TEXT_MUTED
+                }),
             );
-            false
+            CertChangedAction::None
         },
         |ui| {
-            let mut close = false;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::primary_button(ui, "Close", 34.0).clicked() {
-                    close = true;
+            let mut action = CertChangedAction::None;
+            ui.horizontal(|ui| {
+                // At the far left, away from the button that armed it, so a double-click
+                // cannot confirm.
+                if armed
+                    && let Some((host, pin)) = refused
+                    && widgets::danger_button(ui, "Forget and reconnect", 34.0).clicked()
+                {
+                    action = CertChangedAction::ForgetPin { host, pin };
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if widgets::primary_button(ui, "Close", 34.0).clicked() {
+                        action = CertChangedAction::Close;
+                    }
+                    if can_forget
+                        && !armed
+                        && widgets::secondary_button(ui, "Forget old pin…", 34.0).clicked()
+                    {
+                        *confirming = true;
+                    }
+                });
             });
-            close
+            action
         },
     );
-    close || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        return CertChangedAction::Close;
+    }
+    action
 }
 
 // --- Edit / Remove / Quit / About ---------------------------------------------------
@@ -1467,6 +1521,84 @@ mod tests {
             Some(("sha256:aaaa".to_owned(), "sha256:bbbb".to_owned()))
         );
         assert_eq!(changed_fingerprints("no fingerprints here"), None);
+    }
+
+    /// Draw the CHANGED dialog for a few frames, clicking wherever `label` was drawn.
+    fn click_changed(
+        ctx: &egui::Context,
+        failure: &ConnectFailure,
+        confirming: &mut bool,
+        label: &str,
+    ) -> (CertChangedAction, egui::Pos2) {
+        let mut run = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(900.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut action = CertChangedAction::None;
+            let output = ctx.run_ui(input, |ui| {
+                let next = certificate_changed(ui.ctx(), failure, confirming);
+                if next != CertChangedAction::None {
+                    action = next;
+                }
+            });
+            let at = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            });
+            output.drop_without_applying_deltas();
+            (action, at)
+        };
+        run(vec![]); // The first frame only sizes the centred area.
+        let at = run(vec![]).1.unwrap_or_else(|| panic!("{label:?} drawn"));
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(vec![egui::Event::PointerMoved(at)]);
+        run(vec![button(true)]);
+        (run(vec![button(false)]).0, at)
+    }
+
+    #[test]
+    fn forgetting_a_changed_pin_takes_two_presses_in_different_places() {
+        let old = "a".repeat(64);
+        let failure = ConnectFailure {
+            kind: FailureKind::CertificateChanged,
+            host: "temper".into(),
+            port: 3389,
+            account: "alice".into(),
+            error: format!(
+                "network error: certificate for temper:3389 has CHANGED.\n  pinned:    sha256:{old}\n  presented: sha256:{}\nRefusing to connect.",
+                "b".repeat(64)
+            ),
+        };
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut confirming = false;
+        let (action, first) = click_changed(&ctx, &failure, &mut confirming, "Forget old pin…");
+        assert_eq!(action, CertChangedAction::None, "one press only arms");
+        assert!(confirming);
+
+        let (action, second) =
+            click_changed(&ctx, &failure, &mut confirming, "Forget and reconnect");
+        assert_eq!(
+            action,
+            CertChangedAction::ForgetPin {
+                host: "temper:3389".into(),
+                pin: Fingerprint::from_hex(&old).unwrap(),
+            },
+            "names the old pin, not the presented one"
+        );
+        assert!(first.x - second.x > 150.0, "a double-click cannot confirm");
     }
 
     #[test]

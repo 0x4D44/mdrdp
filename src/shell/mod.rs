@@ -78,6 +78,8 @@ struct ConnectFlow {
     /// Set on an Edit-password respawn: the child's password prompt then goes straight
     /// to the input dialog instead of the "No saved password" explainer.
     reprompt: bool,
+    /// "Forget old pin…" has been pressed once and awaits its confirmation.
+    confirm_forget_pin: bool,
 }
 
 /// Which modal sits over the list, if any.
@@ -305,6 +307,7 @@ impl LauncherApp {
                     password_prompt: None,
                     args: Vec::new(),
                     reprompt: false,
+                    confirm_forget_pin: false,
                 });
             }
             Err(e) => eprintln!("{e}"),
@@ -460,8 +463,42 @@ impl LauncherApp {
                 self.connect_flow = Some(flow);
             }
             Some(failure) if failure.kind == dialogs::FailureKind::CertificateChanged => {
-                if !dialogs::certificate_changed(ctx, failure) {
-                    self.connect_flow = Some(flow);
+                match dialogs::certificate_changed(ctx, failure, &mut flow.confirm_forget_pin) {
+                    dialogs::CertChangedAction::None => self.connect_flow = Some(flow),
+                    dialogs::CertChangedAction::Close => {}
+                    dialogs::CertChangedAction::ForgetPin { host, pin } => {
+                        let forgotten = crate::trust::KnownHosts::default_path()
+                            .and_then(|p| crate::trust::KnownHosts::forget_exact(&p, &host, pin));
+                        if let Err(e) = forgotten {
+                            flow.failure = Some(dialogs::ConnectFailure {
+                                kind: dialogs::FailureKind::Other,
+                                error: format!("could not forget the old pin: {e}"),
+                                ..failure.clone()
+                            });
+                            self.connect_flow = Some(flow);
+                            return;
+                        }
+                        // Same args, so a port override survives the reconnect.
+                        match spawn_connect(&flow.name, &flow.args, ctx.clone()) {
+                            Ok((mut child, rx)) => {
+                                let child_stdin = child.stdin.take();
+                                self.connect_flow = Some(ConnectFlow {
+                                    child: Some(child),
+                                    child_stdin,
+                                    rx,
+                                    arrived: Vec::new(),
+                                    started: Instant::now(),
+                                    failure: None,
+                                    cert_prompt: None,
+                                    password_prompt: None,
+                                    reprompt: false,
+                                    confirm_forget_pin: false,
+                                    ..flow
+                                });
+                            }
+                            Err(e) => eprintln!("{e}"),
+                        }
+                    }
                 }
             }
             Some(failure) => match dialogs::connect_failed(ctx, failure) {
@@ -953,6 +990,7 @@ impl LauncherApp {
                                 password_prompt: None,
                                 args: extra,
                                 reprompt: false,
+                                confirm_forget_pin: false,
                             });
                         }
                         Err(e) => eprintln!("{e}"),
