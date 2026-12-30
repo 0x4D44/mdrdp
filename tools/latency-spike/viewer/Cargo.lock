@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "mdrdp"
-version = "0.1.273"
+version = "0.1.274"
 dependencies = [
  "ab_glyph",
  "arboard",
