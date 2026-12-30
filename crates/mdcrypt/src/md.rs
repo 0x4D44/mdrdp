@@ -192,14 +192,23 @@ pub fn hmac_md5(key: &[u8], parts: &[&[u8]]) -> [u8; 16] {
     } else {
         block[..key.len()].copy_from_slice(key);
     }
+    xor(&mut block, 0x36);
     let mut inner = Md5::new();
-    inner.update(&block.map(|byte| byte ^ 0x36));
+    inner.update(&block);
     for part in parts {
         inner.update(part);
     }
-    let digest = md5(&[&block.map(|byte| byte ^ 0x5c), &inner.finish()]);
+    xor(&mut block, 0x36 ^ 0x5c);
+    let digest = md5(&[&block, &inner.finish()]);
     block.wipe();
     digest
+}
+
+/// In place, so that no second copy of the key is left behind.
+fn xor(block: &mut [u8; 64], mask: u8) {
+    for byte in block {
+        *byte ^= mask;
+    }
 }
 
 #[cfg(test)]

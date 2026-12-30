@@ -23,8 +23,8 @@ IronRDP, and five carry FreeRDP-derived logic.
 ## dep-oracles/
 
 **Live.** Runs the crates under `crates/` against the third-party ones they replaced (random
-messages, PNGs of every kind, damaged PNGs) and times both. It has its own lockfile, so the old
-crates stay out of the client's. Run it after changing anything under `crates/`:
+messages, ten kinds of PNG, damaged PNGs) and times both. It has its own lockfile, so the old
+crates stay out of the client's. The crates' own frozen vectors cover the other PNG kinds. Run it after changing anything under `crates/`:
 `cargo run --release --manifest-path tools/dep-oracles/Cargo.toml`.
 
 ---

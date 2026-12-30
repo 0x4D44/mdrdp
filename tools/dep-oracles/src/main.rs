@@ -184,6 +184,9 @@ fn pngs(noise: &mut Noise) {
             (None, Some(_)) => only_theirs += 1,
         }
     }
+    assert_eq!(only_ours, 0, "we accepted a damaged file they refuse");
+    // We insist that the image data reaches its checksum, so we may refuse a little more.
+    assert!(only_theirs <= 20 && both_refuse > 3000);
     println!(
         "png: {good} good files agree; damaged: both refuse {both_refuse}, only ours accepts {only_ours}, only theirs accepts {only_theirs}"
     );
