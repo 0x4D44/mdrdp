@@ -580,8 +580,8 @@ Microsoft's 2018 update. Not part of the Kerberos patch: keep it when that one g
 
 Effect on mdrdp's macOS runtime graph (`cargo tree -e normal`): **362 → 311** crates;
 `Cargo.lock` 639 → 592 entries. Tests: with default features the crate's own suite is
-identical to the pristine 0.21.3 baseline (256 unit, 2 integration, 16 doc); with
-`--no-default-features`, 220 unit tests run — the 36 missing are exactly the tests inside
+identical to the pristine 0.21.3 baseline (256 unit, 2 integration, 16 doc) plus our version
+test; with `--no-default-features`, 221 unit tests run — the 36 missing are exactly the tests inside
 the gated modules plus `utils`' two `parse_target_name` tests. `scripts/test-vendored.sh`
 runs both builds.
 
