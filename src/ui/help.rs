@@ -262,9 +262,11 @@ pub fn app_icon() -> Option<egui::IconData> {
 /// Shared with `crate::dock`, which composes the Dock tile from a larger cut of the
 /// same art.
 pub fn decode_icon(bytes: &[u8]) -> Option<egui::IconData> {
+    use mdcodec::png;
+
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()?];
+    let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;
     if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
         return None;

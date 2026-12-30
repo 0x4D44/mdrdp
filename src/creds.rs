@@ -3,8 +3,8 @@
 //! The password never appears in a config file, an environment variable, a command-line
 //! argument, or a log. It is read at connect time and zeroed when dropped.
 
+use mdcrypt::Wipe;
 use std::fmt;
-use zeroize::Zeroize;
 
 /// The keychain service name all mdrdp credentials live under.
 pub const SERVICE: &str = "mdrdp";
@@ -29,7 +29,7 @@ impl fmt::Debug for Secret {
 
 impl Drop for Secret {
     fn drop(&mut self) {
-        self.0.zeroize();
+        self.0.wipe();
     }
 }
 

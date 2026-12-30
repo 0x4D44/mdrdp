@@ -20,6 +20,15 @@ IronRDP, and five carry FreeRDP-derived logic.
 
 ---
 
+## dep-oracles/
+
+**Live.** Runs the crates under `crates/` against the third-party ones they replaced (random
+messages, PNGs of every kind, damaged PNGs) and times both. It has its own lockfile, so the old
+crates stay out of the client's. Run it after changing anything under `crates/`:
+`cargo run --release --manifest-path tools/dep-oracles/Cargo.toml`.
+
+---
+
 ## codec-oracles/
 
 ### `rlgrdiff/` — RLGR entropy stage, ours vs FreeRDP

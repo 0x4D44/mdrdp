@@ -1,0 +1,9 @@
+[package]
+name = "mdhash"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "SHA-1 and SHA-256, with no dependencies"
+publish = false
+
+[dependencies]

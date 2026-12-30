@@ -64,7 +64,8 @@ use ironrdp_cliprdr::pdu::{
 use ironrdp_cliprdr::{Cliprdr, CliprdrSvcMessages, Role};
 use ironrdp_svc::pdu::IntoOwned as _;
 use ironrdp_svc::pdu::ironrdp_core::AsAny;
-use sha2::{Digest, Sha256};
+use mdcodec::png;
+use mdhash::{Digest, Sha256};
 use tracing::{debug, trace, warn};
 
 /// How long we'll wait for the remote to answer a paste request before giving up and
@@ -3448,10 +3449,10 @@ fn decode_png_file(path: &Path, max_bytes: usize) -> Result<(usize, usize, Vec<u
         .and_then(|pixels| pixels.checked_mul(4))
         .ok_or_else(|| "clipboard image dimensions overflow".to_string())?;
     validate_image_dimensions(width, height, rgba_len)?;
-    let buffer_len = reader
-        .output_buffer_size()
-        .filter(|len| *len <= max_bytes)
-        .ok_or_else(|| "clipboard PNG exceeds the size limit".to_string())?;
+    let buffer_len = reader.output_buffer_size();
+    if buffer_len > max_bytes {
+        return Err("clipboard PNG exceeds the size limit".to_string());
+    }
     let mut buffer = vec![0u8; buffer_len];
     let frame = reader
         .next_frame(&mut buffer)

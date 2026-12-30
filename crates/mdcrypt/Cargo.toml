@@ -1,0 +1,9 @@
+[package]
+name = "mdcrypt"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "MD4, MD5, HMAC-MD5, RC4, OS random bytes, wiping and constant-time compare, with no dependencies"
+publish = false
+
+[dependencies]

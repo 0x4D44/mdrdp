@@ -21,7 +21,6 @@ egui_glow = { version = "0.36", features = ["winit"] }
 glutin = "0.32"
 glutin-winit = "0.5"
 muda = "0.19"
-png = "0.18"
 ironrdp-blocking = "0.10.0"
 ironrdp-cliprdr = "0.7.0"
 ironrdp-connector = "0.10.0"
@@ -33,6 +32,10 @@ ironrdp-rdpsnd = "0.9.0"
 ironrdp-session = "0.11.0"
 ironrdp-svc = "0.8.0"
 keyring = "4.1.6"
+# Ours, no dependencies of their own: see wrk_docs/2026.12.30 - HLD - Removing third-party crates.md
+mdcodec = { path = "crates/mdcodec" }
+mdcrypt = { path = "crates/mdcrypt" }
+mdhash = { path = "crates/mdhash" }
 # The native transport's wire: one implementation of framing, rects, input
 # records, control client and stats types, shared with the rhydra host stack.
 # default-features = false takes only the portable half — never the capture/
@@ -43,14 +46,12 @@ rustls = { version = "0.23.43", default-features = false, features = ["ring", "s
 rustls-pki-types = "1.15.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.11.0"
 softbuffer = "0.4.8"
 toml = "0.9"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std", "fmt", "env-filter"] }
 winit = "0.30.13"
 x509-cert = "0.2.5"
-zeroize = "1.9.0"
 
 # Readiness polling for the session pump's wake-able wait (src/wake.rs): poll(2) on
 # Unix, WSAPoll on Windows. Both crates were already in the dependency tree.

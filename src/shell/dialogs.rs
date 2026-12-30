@@ -793,7 +793,7 @@ pub struct EditState {
     pub height: String,
     /// Whether the stored password row has been flipped to a replacement input.
     pub replace_password: bool,
-    pub new_password: zeroize::Zeroizing<String>,
+    pub new_password: mdcrypt::Wiping<String>,
     pub had_stored_password: bool,
     pub error: Option<String>,
 }
@@ -817,7 +817,7 @@ impl EditState {
             width,
             height,
             replace_password: false,
-            new_password: zeroize::Zeroizing::new(String::new()),
+            new_password: mdcrypt::Wiping::new(String::new()),
             had_stored_password: f.keychain_account.is_some(),
             error: None,
         }
@@ -888,7 +888,7 @@ pub enum EditAction {
     /// Save the edited favourite; the replacement password if one was typed.
     Save(
         crate::favourites::Favourite,
-        Option<zeroize::Zeroizing<String>>,
+        Option<mdcrypt::Wiping<String>>,
     ),
     /// Open the Remove confirmation for this favourite.
     Remove,
@@ -1242,7 +1242,7 @@ pub struct PasswordPromptState {
     pub reason: String,
     /// Flipped by "Enter password": switches from the explainer to the input dialog.
     pub entering: bool,
-    pub input: zeroize::Zeroizing<String>,
+    pub input: mdcrypt::Wiping<String>,
     pub save: bool,
 }
 

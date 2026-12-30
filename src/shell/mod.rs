@@ -203,7 +203,7 @@ impl LauncherApp {
         &mut self,
         original_name: &str,
         favourite: Favourite,
-        password: Option<zeroize::Zeroizing<String>>,
+        password: Option<mdcrypt::Wiping<String>>,
     ) {
         let old_account = self
             .favourites
@@ -358,7 +358,7 @@ impl LauncherApp {
                         // A reprompt already knows a password is saved and wrong; the
                         // explainer would claim none is stored. Straight to the input.
                         entering: flow.reprompt,
-                        input: zeroize::Zeroizing::new(String::new()),
+                        input: mdcrypt::Wiping::new(String::new()),
                         save: false,
                     });
                 }
@@ -397,9 +397,9 @@ impl LauncherApp {
                             eprintln!("could not send the password to the session");
                         }
                         let _ = stdin.flush();
-                        zeroize::Zeroize::zeroize(&mut line);
+                        mdcrypt::Wipe::wipe(&mut line);
                     }
-                    // state drops here; its Zeroizing buffer wipes the typed copy.
+                    // state drops here; its Wiping buffer wipes the typed copy.
                 }
                 dialogs::PasswordAction::Cancel => {
                     if let Some(mut child) = flow.child.take() {

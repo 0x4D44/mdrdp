@@ -65,8 +65,8 @@ redirection, server-side/listener mode. Say so and stop rather than quietly addi
 ```
 cargo build                 # debug
 cargo build --release       # what you benchmark; never benchmark a debug build
-cargo test                  # unit + integration — does NOT cover vendor/
-./scripts/test-vendored.sh  # the vendored crates' own suites
+cargo test                  # unit + integration — does NOT cover vendor/ or crates/
+./scripts/test-vendored.sh  # the suites of vendor/ and crates/
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```

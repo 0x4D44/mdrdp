@@ -98,7 +98,7 @@ use egui::{
     Align2, Color32, CornerRadius, Frame, Id, Margin, Rect, Response, RichText, Sense, Stroke,
     StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
-use zeroize::Zeroize;
+use mdcrypt::Wipe;
 
 // --- geometry, from the handoff ---------------------------------------------------------
 
@@ -149,7 +149,7 @@ impl fmt::Debug for TypedPassword {
 
 impl Drop for TypedPassword {
     fn drop(&mut self) {
-        self.0.zeroize();
+        self.0.wipe();
     }
 }
 
@@ -339,7 +339,7 @@ impl Wizard {
         let typed = std::mem::take(&mut self.password);
         if typed.is_empty() || !self.save_password {
             let mut discard = typed;
-            discard.zeroize();
+            discard.wipe();
             return None;
         }
         Some(TypedPassword(typed))
@@ -983,7 +983,7 @@ impl Wizard {
 
 impl Drop for Wizard {
     fn drop(&mut self) {
-        self.password.zeroize();
+        self.password.wipe();
     }
 }
 

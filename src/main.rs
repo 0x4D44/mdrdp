@@ -543,7 +543,7 @@ fn ask_password_over_pipe(
         .as_str()
         .ok_or("no password was provided")?
         .to_owned();
-    zeroize::Zeroize::zeroize(&mut line);
+    mdcrypt::Wipe::wipe(&mut line);
     Ok(mdrdp::creds::secret_from_password(password)?)
 }
 

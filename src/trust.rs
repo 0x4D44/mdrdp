@@ -12,11 +12,11 @@
 //! Note what is *not* weakened. Only the chain-of-trust check is replaced by the pin;
 //! TLS signature verification still runs against the crypto provider's real algorithms.
 
+use mdhash::{Digest, Sha256};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, Error as TlsError, SignatureScheme};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
