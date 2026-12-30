@@ -1032,6 +1032,49 @@ mod tests {
     use std::io::{self, Read, Write};
     use std::time::{Duration, Instant};
 
+    /// The host is at fault here, not the password, so the launcher must not offer
+    /// "Edit password".
+    #[test]
+    fn an_old_credssp_version_is_refused_and_not_blamed_on_the_password() {
+        use ironrdp::connector::sspi::credssp::{
+            ClientMode, CredSspClient, CredSspMode, TsRequest,
+        };
+        use ironrdp::connector::sspi::{AuthIdentity, Credentials, Username, ntlm::NtlmConfig};
+
+        let mut client = CredSspClient::new(
+            vec![0; 32],
+            Credentials::AuthIdentity(AuthIdentity {
+                username: Username::parse("user").unwrap(),
+                password: "not-a-real-password".to_owned().into(),
+            }),
+            CredSspMode::WithCredentials,
+            ClientMode::Ntlm(NtlmConfig::default()),
+            "TERMSRV/host".to_owned(),
+        )
+        .unwrap();
+        client
+            .process(TsRequest::default())
+            .resolve_to_result()
+            .unwrap();
+
+        let reply = TsRequest {
+            version: 4,
+            ..TsRequest::default()
+        };
+        let error = client.process(reply).resolve_to_result().unwrap_err();
+        let shown = describe(&ironrdp::connector::ConnectorError::new(
+            "CredSSP",
+            ironrdp::connector::ConnectorErrorKind::Credssp(error),
+        ));
+
+        assert!(shown.contains("CredSSP version 4"), "{shown}");
+        assert_eq!(
+            crate::shell::dialogs::classify(&shown),
+            crate::shell::dialogs::FailureKind::Other,
+            "{shown}"
+        );
+    }
+
     #[test]
     fn preflight_status_is_live_without_changing_report_stages() {
         let (tx, rx) = std::sync::mpsc::channel();

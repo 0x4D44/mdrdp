@@ -38,6 +38,10 @@ use crate::{Negotiate, NegotiateConfig, negotiate};
 
 pub const EARLY_USER_AUTH_RESULT_PDU_SIZE: usize = 4;
 
+/// The oldest version a server may speak. Versions 2 to 4 do not bind the logon to this TLS session
+/// strongly enough to stop a relay attack (CVE-2018-0886).
+const MIN_SERVER_VERSION: u32 = 5;
+
 const HASH_MAGIC_LEN: usize = 38;
 const SERVER_CLIENT_HASH_MAGIC: &[u8; HASH_MAGIC_LEN] = b"CredSSP Server-To-Client Binding Hash\0";
 const CLIENT_SERVER_HASH_MAGIC: &[u8; HASH_MAGIC_LEN] = b"CredSSP Client-To-Server Binding Hash\0";
@@ -288,6 +292,16 @@ impl CredSspClient {
     ) -> crate::Result<ClientState> {
         ts_request.check_error()?;
         if let Some(ref mut context) = self.context {
+            if ts_request.version < MIN_SERVER_VERSION {
+                return Err(Error::new(
+                    ErrorKind::UnsupportedFunction,
+                    format!(
+                        "the host uses CredSSP version {}, which is open to a relay attack (CVE-2018-0886); \
+                         it needs Microsoft's 2018 security update",
+                        ts_request.version
+                    ),
+                ));
+            }
             context.check_peer_version(ts_request.version)?;
         } else {
             self.context = match self
@@ -1510,7 +1524,75 @@ fn construct_error(e: &Error) -> NStatusCode {
 mod tests {
     use static_assertions::assert_impl_one;
 
-    use super::CredSspClient;
+    use super::*;
+    use crate::Secret;
+
+    struct OneUser(AuthIdentity);
+
+    impl CredentialsProxy for OneUser {
+        type AuthenticationData = AuthIdentity;
+
+        fn auth_data_by_user(&mut self, _username: &Username) -> io::Result<AuthIdentity> {
+            Ok(self.0.clone())
+        }
+
+        fn auth_data(&mut self) -> io::Result<Vec<AuthIdentity>> {
+            Ok(vec![self.0.clone()])
+        }
+    }
+
+    /// Logs on to a server that speaks `version`. Returns the number of client messages sent and
+    /// how the client ended.
+    fn log_on(version: u32) -> (usize, crate::Result<()>) {
+        let identity = AuthIdentity {
+            username: Username::parse("test_user").unwrap(),
+            password: Secret::from("test_password".to_owned()),
+        };
+        let public_key = vec![7; 32];
+        let mut client = CredSspClient::new(
+            public_key.clone(),
+            Credentials::AuthIdentity(identity.clone()),
+            CredSspMode::WithCredentials,
+            ClientMode::Ntlm(NtlmConfig::default()),
+            "TERMSRV/host".to_owned(),
+        )
+        .unwrap();
+        let mut server = CredSspServer::new_with_version(
+            public_key,
+            OneUser(identity),
+            version,
+            ServerMode::Ntlm(NtlmConfig::default()),
+        )
+        .unwrap();
+
+        let mut request = TsRequest::default();
+        for sent in 0..4 {
+            let message = match client.process(request).resolve_to_result() {
+                Ok(ClientState::ReplyNeeded(message) | ClientState::FinalMessage(message)) => message,
+                Err(error) => return (sent, Err(error)),
+            };
+            match server.process(message).resolve_to_result().unwrap() {
+                ServerState::ReplyNeeded(reply) => request = reply,
+                ServerState::Finished(_) => return (sent + 1, Ok(())),
+            }
+        }
+        panic!("CredSSP must finish within 4 client messages")
+    }
+
+    /// Versions 2 to 4 are open to CVE-2018-0886. Only the NTLM negotiate message may leave the
+    /// client: not the NTLM response, and not the password.
+    #[test]
+    fn client_refuses_versions_before_5() {
+        for version in 2..=4 {
+            let (sent, result) = log_on(version);
+            let error = result.expect_err("an old version must be refused");
+            assert_eq!(sent, 1, "version {version}");
+            assert!(error.to_string().contains("CVE-2018-0886"), "{error}");
+        }
+        for version in 5..=6 {
+            log_on(version).1.unwrap();
+        }
+    }
 
     #[test]
     fn cred_sspi_client_is_send() {

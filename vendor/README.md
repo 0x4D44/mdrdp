@@ -569,6 +569,15 @@ TSRequest/TSCredentials encoding (`picky-krb`'s `credssp` types, still required)
 `NetworkRequest`/`NetworkClient` generator API that `ironrdp-blocking` uses are
 untouched. `url` stays: `NetworkRequest` carries a `url::Url`.
 
+### The client refuses servers older than CredSSP version 5 (2026-12-30)
+
+Upstream accepts any version. Versions 2 to 4 are open to a relay attack (CVE-2018-0886), so
+`CredSspClient` returns an error on the server's first reply, before the NTLM response or the
+password is sent (`MIN_SERVER_VERSION`, `src/credssp/mod.rs`). This drops Windows hosts without
+Microsoft's 2018 update. Not part of the Kerberos patch: keep it when that one goes.
+
+### Effect and tests of the Kerberos feature
+
 Effect on mdrdp's macOS runtime graph (`cargo tree -e normal`): **362 → 311** crates;
 `Cargo.lock` 639 → 592 entries. Tests: with default features the crate's own suite is
 identical to the pristine 0.21.3 baseline (256 unit, 2 integration, 16 doc); with

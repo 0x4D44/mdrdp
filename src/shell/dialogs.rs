@@ -56,6 +56,10 @@ pub fn classify(error: &str) -> FailureKind {
     if lowered.contains("has changed") {
         return FailureKind::CertificateChanged;
     }
+    // The host is too old to log on to safely; a new password would not help.
+    if lowered.contains("cve-2018-0886") {
+        return FailureKind::Other;
+    }
     if lowered.contains("status_logon_failure")
         || lowered.contains("logon")
         || lowered.contains("credssp")
