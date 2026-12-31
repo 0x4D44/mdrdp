@@ -43,9 +43,13 @@ mod tests {
         let big = glyph('日', 48.0).expect("both systems have Japanese");
         assert!((14.0..=20.0).contains(&small.advance), "{small:?}");
         assert!((42.0..=60.0).contains(&big.advance));
-        // Ink on the right side of the baseline, and a fair share of the box.
-        let rows = big.coverage.len() / big.width;
-        assert!(big.top < -30 && big.top + rows as i32 <= 20, "{}", big.top);
+        // Ink on the right side of the baseline, and a fair amount of it.
+        let inked = |row: &[u8]| row.iter().any(|c| *c > 128);
+        let rows: Vec<_> = big.coverage.chunks(big.width).map(inked).collect();
+        let first = big.top + rows.iter().position(|r| *r).unwrap() as i32;
+        let last = big.top + rows.iter().rposition(|r| *r).unwrap() as i32;
+        assert!((-48..-30).contains(&first), "{first}");
+        assert!((-5..15).contains(&last), "{last}");
         let ink = big.coverage.iter().filter(|c| **c > 128).count();
         assert!((200..1200).contains(&ink), "{ink} dark pixels");
     }
