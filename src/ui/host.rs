@@ -53,16 +53,18 @@ impl UiWindow {
         title: &str,
         size: [f32; 2],
     ) -> Result<UiWindow, String> {
-        UiWindow::open_with(event_loop, attributes(title, size))
+        // Hidden until its first frame, or it flashes up empty. Not on Windows, which
+        // never asks a hidden window to draw.
+        let hidden = cfg!(target_os = "macos");
+        UiWindow::open_with(event_loop, attributes(title, size).with_visible(!hidden))
     }
 
     fn open_with(
         event_loop: &ActiveEventLoop,
         attributes: WindowAttributes,
     ) -> Result<UiWindow, String> {
-        // Hidden until its first frame, or it flashes up empty.
         let window = event_loop
-            .create_window(attributes.with_visible(false))
+            .create_window(attributes)
             .map_err(|e| format!("window: {e}"))?;
         let window = Arc::new(window);
         let presenter = Presenter::new(window.clone())?;
@@ -515,7 +517,8 @@ pub fn run<S: FnMut(&mut Ui)>(
     let fixed = winit::dpi::LogicalSize::new(size[0], size[1]);
     attributes = attributes
         .with_min_inner_size(fixed)
-        .with_max_inner_size(fixed);
+        .with_max_inner_size(fixed)
+        .with_visible(false);
     let mut solo = Solo {
         attributes,
         start: Some(start),
@@ -536,6 +539,27 @@ struct Solo<F, S> {
     failed: Option<String>,
 }
 
+impl<F, S: FnMut(&mut Ui)> Solo<F, S> {
+    fn draw(&mut self, event_loop: &ActiveEventLoop) {
+        let Some((window, screen)) = &mut self.shown else {
+            return;
+        };
+        let closing = window.close_requested;
+        let out = window.redraw(&mut *screen);
+        // The screen hears of a close first, and may call it off.
+        if closing && out.commands.contains(&ViewportCommand::CancelClose) {
+            // It has something to ask.
+            window.window.set_minimized(false);
+        } else if closing {
+            event_loop.exit();
+        } else if out.commands.contains(&ViewportCommand::Close) {
+            window.close_requested = true;
+            window.request_redraw();
+        }
+        self.due = out.repaint_after.map(|wait| Instant::now() + wait);
+    }
+}
+
 impl<S: FnMut(&mut Ui), F: FnOnce(&Window, &Context) -> S> ApplicationHandler for Solo<F, S> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let Some(start) = self.start.take() else {
@@ -545,6 +569,15 @@ impl<S: FnMut(&mut Ui), F: FnOnce(&Window, &Context) -> S> ApplicationHandler fo
             Ok(window) => {
                 let screen = start(&window.window, &window.ctx);
                 self.shown = Some((window, screen));
+                // Windows never asks a hidden window to draw, so its first frame is not
+                // waited for.
+                self.draw(event_loop);
+                if cfg!(windows)
+                    && let Some((window, _)) = &mut self.shown
+                {
+                    window.visible = true;
+                    window.window.set_visible(true);
+                }
             }
             Err(e) => {
                 self.failed = Some(e);
@@ -554,26 +587,16 @@ impl<S: FnMut(&mut Ui), F: FnOnce(&Window, &Context) -> S> ApplicationHandler fo
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        let Some((window, screen)) = &mut self.shown else {
+        let Some((window, _)) = &mut self.shown else {
             return;
         };
         match event {
             WindowEvent::CloseRequested => {
                 window.close_requested = true;
-                window.request_redraw();
+                // At once, as Windows never asks a minimised window to draw either.
+                self.draw(event_loop);
             }
-            WindowEvent::RedrawRequested => {
-                let closing = window.close_requested;
-                let out = window.redraw(&mut *screen);
-                // The screen hears of a close first, and may call it off.
-                if closing && !out.commands.contains(&ViewportCommand::CancelClose) {
-                    event_loop.exit();
-                } else if out.commands.contains(&ViewportCommand::Close) {
-                    window.close_requested = true;
-                    window.request_redraw();
-                }
-                self.due = out.repaint_after.map(|wait| Instant::now() + wait);
-            }
+            WindowEvent::RedrawRequested => self.draw(event_loop),
             other => window.on_window_event(&other),
         }
     }
