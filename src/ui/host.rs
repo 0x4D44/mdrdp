@@ -120,18 +120,17 @@ impl UiWindow {
     /// Run one frame of `screen` and show what it drew.
     pub fn redraw(&mut self, screen: impl FnOnce(&mut Ui)) -> FullOutput {
         let size = self.window.inner_size();
-        let (Some(width), Some(height)) =
-            (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
-        else {
-            return FullOutput::default(); // Minimised.
-        };
+        let area = NonZeroU32::new(size.width).zip(NonZeroU32::new(size.height));
+        // A minimised window has no size, but its screen still runs: it may be asked to
+        // close. It is laid out as it last was.
+        let size = area.map_or(self.size, |(w, h)| (w.get(), h.get()));
         let scale = self.input.scale;
         self.ctx.set_pixels_per_point(scale);
         let events = std::mem::take(&mut self.input.events);
         // A screen draws before it acts on what was clicked, so the frame after an
         // event is the one that shows what it did.
         let settle = !events.is_empty() || self.close_requested;
-        let points = vec2(size.width as f32, size.height as f32) * (1.0 / scale);
+        let points = vec2(size.0 as f32, size.1 as f32) * (1.0 / scale);
         let mut out = self.ctx.run_ui(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), points)),
@@ -147,10 +146,15 @@ impl UiWindow {
             screen,
         );
         self.follow(&mut out);
-        if let Err(e) = self.show(width, height) {
-            tracing::warn!("a window could not be drawn: {e}");
+        let mut again = false;
+        if let Some((width, height)) = area {
+            match self.show(width, height) {
+                Ok(()) => again = self.unshown,
+                // The next event tries again; trying at once would only spin.
+                Err(e) => tracing::warn!("a window could not be drawn: {e}"),
+            }
         }
-        if settle || self.unshown || out.repaint_after == Some(Duration::ZERO) {
+        if settle || again || out.repaint_after == Some(Duration::ZERO) {
             self.window.request_redraw();
         }
         out
@@ -369,7 +373,18 @@ impl Input {
         pressed: bool,
     ) {
         let modifiers = self.modifiers();
-        let key = key_of(logical).or_else(|| key_at(physical));
+        let typed = text.filter(|t| pressed && !t.chars().any(char::is_control));
+        // Ctrl and Alt together stand in for AltGr on Windows. What types a letter that
+        // way is no shortcut.
+        let alt_gr = cfg!(windows) && modifiers.ctrl && modifiers.alt;
+        if alt_gr
+            && key_of(logical).is_none()
+            && let Some(text) = typed
+        {
+            self.events.push(Event::Text(text.to_owned()));
+            return;
+        }
+        let key = key_of(logical).or_else(|| key_at(logical, physical));
         if pressed && let Some(event) = clipboard_event(logical, physical, modifiers) {
             self.events.extend(event());
             return;
@@ -381,12 +396,8 @@ impl Input {
                 modifiers,
             });
         }
-        // Ctrl and Alt together are how Windows reports AltGr, which types letters.
-        let alt_gr = cfg!(windows) && modifiers.ctrl && modifiers.alt;
-        if pressed
-            && (alt_gr || !(modifiers.ctrl || modifiers.command))
-            && let Some(text) = text
-            && !text.chars().any(char::is_control)
+        if !(modifiers.ctrl || modifiers.command)
+            && let Some(text) = typed
         {
             self.events.push(Event::Text(text.to_owned()));
         }
@@ -402,6 +413,7 @@ fn letter(logical: &WinitKey, physical: PhysicalKey) -> Option<char> {
         return Some(c.to_ascii_lowercase());
     }
     match physical {
+        _ if is_latin(logical) => None,
         PhysicalKey::Code(KeyCode::KeyC) => Some('c'),
         PhysicalKey::Code(KeyCode::KeyV) => Some('v'),
         PhysicalKey::Code(KeyCode::KeyX) => Some('x'),
@@ -466,10 +478,16 @@ fn key_of(key: &WinitKey) -> Option<Key> {
     })
 }
 
+/// A key that types something from a US keyboard goes by that, wherever it is.
+fn is_latin(key: &WinitKey) -> bool {
+    matches!(key, WinitKey::Character(c) if c.is_ascii())
+}
+
 /// The keys that act by themselves, where they are on a US keyboard, for layouts whose
 /// letters are not Latin.
-fn key_at(key: PhysicalKey) -> Option<Key> {
-    Some(match key {
+fn key_at(logical: &WinitKey, physical: PhysicalKey) -> Option<Key> {
+    Some(match physical {
+        _ if is_latin(logical) => return None,
         PhysicalKey::Code(KeyCode::KeyA) => Key::A,
         PhysicalKey::Code(KeyCode::KeyN) => Key::N,
         PhysicalKey::Code(KeyCode::KeyW) => Key::W,
@@ -601,6 +619,17 @@ mod tests {
         assert_eq!(typed(&mut input, "w", KeyCode::KeyW), ["key"]);
         assert_eq!(typed(&mut input, "c", KeyCode::KeyC), ["copy"]);
         assert_eq!(typed(&mut input, "ч", KeyCode::KeyX), ["cut"]);
+        // Dvorak's comma is where a US keyboard has its W.
+        assert!(typed(&mut input, ",", KeyCode::KeyW).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_letter_typed_with_ctrl_and_alt_is_no_shortcut() {
+        let mut input = Input::new(1.0, true);
+        input.modifiers = ModifiersState::CONTROL | ModifiersState::ALT;
+        assert_eq!(typed(&mut input, "ą", KeyCode::KeyA), ["text"]);
+        assert_eq!(typed(&mut input, "a", KeyCode::KeyA), ["key"]);
     }
 
     #[test]

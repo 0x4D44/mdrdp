@@ -551,9 +551,9 @@ impl ScrollArea {
         let bar_id = id.with("bar");
 
         // Last frame's bar first, so that it goes with the pointer without a lag.
+        let track = Rect::from_min_max(pos2(view.max.x - BAR, view.min.y), view.max);
         let mut bar_look = None;
         if most > 0.0 {
-            let track = Rect::from_min_max(pos2(view.max.x - BAR, view.min.y), view.max);
             let bar = ui.touch(track, bar_id, Role::Words);
             let length = (room * room / was).max(12.0);
             let state = &mut *ui.ctx().state();
@@ -571,7 +571,7 @@ impl ScrollArea {
             }
             offset = offset.clamp(0.0, most);
             if bar.touch.hovered || bar.touch.held {
-                bar_look = Some((track, length));
+                bar_look = Some(length);
             }
         } else {
             offset = 0.0;
@@ -586,7 +586,11 @@ impl ScrollArea {
         let inner = add(&mut child);
         let content = child.min_rect().size();
 
-        if let Some((track, length)) = bar_look {
+        if most > 0.0 {
+            // Again, to be on top of the contents when the pointer looks for it.
+            ui.touch(track, bar_id, Role::Words);
+        }
+        if let Some(length) = bar_look {
             let y = track.min.y + offset / most * (room - length);
             let handle = Rect::from_min_size(pos2(track.min.x + 1.0, y), vec2(8.0, length));
             let fill = ui.ctx().state().palette.hover_edge;
@@ -728,6 +732,41 @@ mod tests {
         assert!((end.max.y - 100.0).abs() < 1.0, "{end:?}");
         let back = show(vec![Event::Scroll(vec2(0.0, 9999.0))]);
         assert_eq!(back, start);
+    }
+
+    #[test]
+    fn the_scroll_bar_can_be_dragged_over_rows_that_fill_the_width() {
+        let ctx = theme::context();
+        let mut clicked = false;
+        let mut show = |events| {
+            let mut top = 0.0;
+            frame(&ctx, events, |ui| {
+                ScrollArea::vertical().show(ui, |ui| {
+                    for i in 0..20 {
+                        let row = vec2(ui.available_width(), 20.0);
+                        let (rect, row) = ui.allocate_exact_size(row, Sense::click());
+                        clicked |= row.clicked();
+                        if i == 0 {
+                            top = rect.min.y;
+                        }
+                    }
+                });
+            });
+            top
+        };
+        let button = |y, pressed| Event::PointerButton {
+            pos: pos2(296.0, y),
+            button: super::super::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let start = show(vec![]);
+        show(vec![Event::PointerMoved(pos2(296.0, 10.0))]);
+        show(vec![button(10.0, true)]);
+        show(vec![Event::PointerMoved(pos2(296.0, 99.0))]);
+        let end = show(vec![button(99.0, false)]);
+        assert!(end < start - 200.0, "{start} to {end}");
+        assert!(!clicked);
     }
 
     #[test]

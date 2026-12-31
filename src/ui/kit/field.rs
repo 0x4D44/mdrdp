@@ -131,6 +131,11 @@ impl Widget for TextEdit<'_> {
         let mut guard = ui.ctx().state();
         let state = &mut *guard;
         let mut field = state.fields.remove(&id).unwrap_or_default();
+        if self.password {
+            // Nothing kept from while its letters were shown.
+            field.undo.clear();
+            field.redo.clear();
+        }
         let letters = self.text.chars().count();
         field.caret = field.caret.min(letters);
         field.anchor = field.anchor.min(letters);
@@ -206,9 +211,7 @@ impl Widget for TextEdit<'_> {
         let galley = layout(&mut state.fonts, text);
         let caret_x = galley.caret_x(field.caret + composed);
         if focused {
-            field.slid = field
-                .slid
-                .clamp((caret_x - inner.width()).max(0.0), caret_x.max(0.0));
+            field.slid = field.slid.min(caret_x).max(caret_x - inner.width());
         }
         field.slid = field.slid.min(galley.size().x - inner.width()).max(0.0);
         let from = pos2(inner.min.x - field.slid, inner.min.y);
@@ -444,11 +447,6 @@ impl Editor<'_> {
     /// Undoes a change, or does it again.
     fn step(&mut self, again: bool) {
         let f = &mut *self.field;
-        // Nothing kept from before the field turned into a password.
-        if self.password {
-            f.undo.clear();
-            f.redo.clear();
-        }
         let (from, to) = if again {
             (&mut f.redo, &mut f.undo)
         } else {
@@ -659,6 +657,15 @@ mod tests {
         assert_eq!(r.shown, ["•••••••••"]);
         r.typed("x").press(Key::Z, command());
         assert_eq!(r.text, "x", "undo would mean the old password was kept");
+        // Nor what was typed while it showed.
+        r.password = false;
+        r.typed("y");
+        r.password = true;
+        r.frame(vec![]);
+        r.password = false;
+        r.press(Key::Z, command());
+        assert_eq!(r.text, "xy");
+        r.password = true;
         r.text = "two words".into();
         r.press(Key::End, Modifiers::NONE);
         r.press(Key::Backspace, by_word());
