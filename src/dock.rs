@@ -2,8 +2,7 @@
 //!
 //! A session process is an unbundled executable, so macOS gives it the generic
 //! "exec" tile unless something calls `-[NSApplication setApplicationIconImage:]`.
-//! The launcher gets that call for free — eframe makes it from the icon we hand
-//! `ViewportBuilder::with_icon` — but the session window is raw winit, so until
+//! The launcher shows the plain icon ([`set_icon`]). A session needs more: until
 //! this module every `mdrdp <host>` sat in the Dock as an anonymous "exec" block.
 //! With several sessions open that is exactly the moment the tile has to say which
 //! host it is, so the tile is composed per session rather than shared.
@@ -13,6 +12,8 @@
 //! plain RGBA buffer. That keeps the layout and the pixels testable on any target;
 //! the only platform code is [`macos::apply`], a dozen lines that wrap the buffer in
 //! an `NSImage` and hand it to `NSApplication`.
+
+use mdcanvas::{Cover, FillRule, Font, IRect, Raster, Transform};
 
 /// The composed tile: a square RGBA8 image, straight (not premultiplied) alpha.
 pub struct Tile {
@@ -158,8 +159,6 @@ fn fit_points(width_at_1pt: f32, max_width: f32, max_points: f32) -> f32 {
 
 /// Compose the tile for `label`. `None` only if an embedded asset fails to decode.
 pub fn compose(label: &str) -> Option<Tile> {
-    use ab_glyph::{Font, FontRef, PxScale, ScaleFont as _, point};
-
     let side = CANVAS as usize;
     let mut rgba = vec![0u8; side * side * 4];
 
@@ -180,11 +179,10 @@ pub fn compose(label: &str) -> Option<Tile> {
     );
 
     // --- the label, fitted to the band ---
-    let font = FontRef::try_from_slice(FONT).ok()?;
+    let font = Font::parse(FONT).ok()?;
     let text = tile_label(label);
     // Cap by height first: the band is the hard constraint for a short name.
-    let unit_height = font.height_unscaled() / font.units_per_em()?;
-    let by_height = (BAND - 2.0 * BAND_PAD) / unit_height;
+    let by_height = (BAND - 2.0 * BAND_PAD) / (font.ascent() + font.descent());
     let max_width = CANVAS as f32 - 2.0 * SIDE_PAD;
     let mut points = fit_points(advance_width(&font, text, 1.0), max_width, by_height);
     let text = if points < MIN_POINTS {
@@ -198,12 +196,10 @@ pub fn compose(label: &str) -> Option<Tile> {
         text
     };
 
-    let scale = PxScale::from(points);
-    let scaled_font = font.as_scaled(scale);
+    let em = em(&font, points);
     let width = advance_width(&font, text, points);
-    let ascent = scaled_font.ascent();
-    let height = scaled_font.height();
-    let baseline = (BAND - height) / 2.0 + ascent;
+    let height = points;
+    let baseline = (BAND - height) / 2.0 + font.ascent() * em;
     let left = (CANVAS as f32 - width) / 2.0;
 
     // The pill sits behind the text so the label reads on a light Dock too.
@@ -222,43 +218,42 @@ pub fn compose(label: &str) -> Option<Tile> {
     );
 
     let mut pen = left;
-    let mut previous: Option<ab_glyph::GlyphId> = None;
-    for ch in text.chars() {
-        let id = font.glyph_id(ch);
-        if let Some(prev) = previous {
-            pen += scaled_font.kern(prev, id);
-        }
-        let glyph = id.with_scale_and_position(scale, point(pen, baseline));
-        if let Some(outline) = font.outline_glyph(glyph) {
-            let bounds = outline.px_bounds();
-            outline.draw(|gx, gy, coverage| {
-                let x = bounds.min.x as i32 + gx as i32;
-                let y = bounds.min.y as i32 + gy as i32;
-                blend(&mut rgba, side, x, y, TEXT, coverage);
+    let canvas = IRect {
+        x0: 0,
+        y0: 0,
+        x1: CANVAS as i32,
+        y1: CANVAS as i32,
+    };
+    for glyph in font.shape(text, false, false) {
+        let place = Transform::translate(pen, baseline) * Transform::scale(em, em);
+        let outline = font.outline(glyph.glyph);
+        if let Some(raster) = Raster::new(&outline, &place, canvas, FillRule::NonZero) {
+            raster.scan(raster.region.y0..raster.region.y1, |x, y, n, cover| {
+                for i in 0..n {
+                    let coverage = match cover {
+                        Cover::Flat(c) => c,
+                        Cover::Mask(m) => m[i],
+                    };
+                    let coverage = f32::from(coverage) / 255.0;
+                    blend(&mut rgba, side, x + i as i32, y, TEXT, coverage);
+                }
             });
         }
-        pen += scaled_font.h_advance(id);
-        previous = Some(id);
+        pen += glyph.advance * em;
     }
 
     Some(Tile { size: CANVAS, rgba })
 }
 
-/// Advance width of `text` at `points`, kerning included.
-fn advance_width(font: &ab_glyph::FontRef<'_>, text: &str, points: f32) -> f32 {
-    use ab_glyph::{Font, PxScale, ScaleFont as _};
-    let scaled = font.as_scaled(PxScale::from(points));
-    let mut width = 0.0;
-    let mut previous = None;
-    for ch in text.chars() {
-        let id = font.glyph_id(ch);
-        if let Some(prev) = previous {
-            width += scaled.kern(prev, id);
-        }
-        width += scaled.h_advance(id);
-        previous = Some(id);
-    }
-    width
+/// The font's em in pixels when its line, from ascent to descent, is `points` tall.
+fn em(font: &Font, points: f32) -> f32 {
+    points / (font.ascent() + font.descent())
+}
+
+/// Advance width of `text` when its line is `points` tall.
+fn advance_width(font: &Font, text: &str, points: f32) -> f32 {
+    let glyphs = font.shape(text, false, false);
+    glyphs.iter().map(|g| g.advance).sum::<f32>() * em(font, points)
 }
 
 /// Decode an embedded RGBA8 PNG.
@@ -470,6 +465,15 @@ mod macos {
     }
 }
 
+/// Show `icon` as this process's Dock tile. The icon must be square.
+#[cfg(target_os = "macos")]
+pub fn set_icon(icon: &crate::ui::help::Icon) {
+    macos::apply(&Tile {
+        size: icon.width,
+        rgba: icon.rgba.clone(),
+    });
+}
+
 /// Restore this process's existing icon override after the Dock has relaunched.
 #[cfg(target_os = "macos")]
 pub(crate) fn reapply() {
@@ -534,8 +538,7 @@ mod tests {
 
     #[test]
     fn the_label_fits_inside_the_tile() {
-        use ab_glyph::FontRef;
-        let font = FontRef::try_from_slice(FONT).expect("the embedded face parses");
+        let font = Font::parse(FONT).expect("the embedded face parses");
         let max_width = CANVAS as f32 - 2.0 * SIDE_PAD;
         for label in [
             "quench",
@@ -555,8 +558,7 @@ mod tests {
 
     #[test]
     fn a_long_dotted_name_is_shortened_rather_than_rendered_unreadably_small() {
-        use ab_glyph::FontRef;
-        let font = FontRef::try_from_slice(FONT).expect("the embedded face parses");
+        let font = Font::parse(FONT).expect("the embedded face parses");
         let max_width = CANVAS as f32 - 2.0 * SIDE_PAD;
         // The whole dotted name would be drawn below the legibility floor…
         let full = "session.long.example.internal";

@@ -2,11 +2,12 @@
 //! process after its window closes.
 //!
 //! Runs a second on-demand cycle on the process's one event loop, hosting a single
-//! egui window via [`crate::ui::egui_host::AuxWindow`]. Skipped entirely on the
+//! window via [`crate::ui::host::UiWindow`]. Skipped entirely on the
 //! Cmd+Q path (the process is already gone) and for scripted runs.
 
 use crate::disconnect::{LostSession, ServerFarewell};
-use crate::ui::egui_host::AuxWindow;
+use crate::ui::host::UiWindow;
+use crate::ui::kit;
 use crate::ui::theme;
 use crate::window::SessionEvent;
 use winit::application::ApplicationHandler;
@@ -78,7 +79,7 @@ pub struct EndInfo {
 
 struct EndApp {
     info: EndInfo,
-    window: Option<AuxWindow>,
+    window: Option<UiWindow>,
     choice: Option<EndChoice>,
     /// Scripted-verification affordance: `MDRDP_END_DIALOG_AUTOCLOSE_MS` closes the
     /// dialog as Done after this deadline, because nothing can click a button in an
@@ -88,7 +89,7 @@ struct EndApp {
     /// does not re-request the same size on every frame.
     requested_height: Option<f32>,
     /// Whether the Technical details disclosure is open. Held here rather than in
-    /// egui's memory so the dialog stays a pure function of what it is told, and both
+    /// the toolkit's memory so the dialog stays a pure function of what it is told, and both
     /// states are reachable from a test.
     details_open: bool,
 }
@@ -109,7 +110,7 @@ impl EndApp {
             EndOutcome::ServerEnded(_) | EndOutcome::Ended => "Session ended",
         };
         let size = window_size(&self.info);
-        match AuxWindow::open(event_loop, title, size) {
+        match UiWindow::open(event_loop, title, size) {
             Ok(win) => self.window = Some(win),
             Err(e) => {
                 // No dialog beats no exit: report and end the epilogue.
@@ -257,31 +258,28 @@ fn fit_height(content: f32) -> f32 {
 /// laid out headlessly at its fixed width first and opened at the height that used —
 /// with the disclosure closed, which is how it opens. After that
 /// [`EndApp::follow_content`] keeps it honest.
-fn window_size(info: &EndInfo) -> [f32; 2] {
+pub(crate) fn window_size(info: &EndInfo) -> [f32; 2] {
     let width = window_width(&info.outcome);
     [width, fit_height(measured_height(info, width, false))]
 }
 
 /// One headless layout pass, purely to measure — the only way to know how tall a
-/// wrapped, server-supplied string lands. Costs a font atlas per dialog opened, which
+/// wrapped, server-supplied string lands. Costs one layout per dialog opened, which
 /// is once per process.
 fn measured_height(info: &EndInfo, width: f32, details_open: bool) -> f32 {
-    let ctx = egui::Context::default();
-    theme::apply(&ctx);
-    let input = egui::RawInput {
+    let ctx = theme::context();
+    let input = kit::RawInput {
         // Tall enough that nothing is height-constrained, so the pass reports the
         // dialog's natural height rather than the room it was given.
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::pos2(0.0, 0.0),
-            egui::vec2(width, MAX_HEIGHT * 4.0),
+        screen_rect: Some(kit::Rect::from_min_size(
+            kit::pos2(0.0, 0.0),
+            kit::vec2(width, MAX_HEIGHT * 4.0),
         )),
         ..Default::default()
     };
     let mut height = 0.0;
     let mut open = details_open;
-    let output = ctx.run_ui(input, |ui| height = draw(ui, info, &mut open).height);
-    // FullOutput's destructor panics on unapplied deltas; nothing paints this pass.
-    output.drop_without_applying_deltas();
+    ctx.run_ui(input, |ui| height = draw(ui, info, &mut open).height);
     // The slack belongs to the estimate, not to the clamp: this pass runs at one point
     // per pixel and the real window lays out at the display's scale factor, where glyph
     // rounding can land a hair taller. A live frame's height needs no such allowance.
@@ -290,15 +288,15 @@ fn measured_height(info: &EndInfo, width: f32, details_open: bool) -> f32 {
 
 /// What one laid-out frame of the dialog produced.
 #[derive(Default)]
-struct Drawn {
+pub(crate) struct Drawn {
     choice: Option<EndChoice>,
     /// Height the content took, in points — what the window is sized to.
     height: f32,
 }
 
-fn draw(ui: &mut egui::Ui, info: &EndInfo, details_open: &mut bool) -> Drawn {
+pub(crate) fn draw(ui: &mut kit::Ui, info: &EndInfo, details_open: &mut bool) -> Drawn {
     use crate::shell::widgets;
-    use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
+    use crate::ui::kit::{CornerRadius, Frame, Margin, RichText, Stroke};
     let mut choice = None;
     let lost = info.outcome.unexpected();
     let outer = Frame::new()
@@ -307,9 +305,9 @@ fn draw(ui: &mut egui::Ui, info: &EndInfo, details_open: &mut bool) -> Drawn {
         .show(ui, |ui| {
             if lost {
                 // 4px warn bar across the top (§7 warning variant).
-                let bar = egui::Rect::from_min_size(
+                let bar = kit::Rect::from_min_size(
                     ui.max_rect().min,
-                    egui::vec2(ui.available_width(), 4.0),
+                    kit::vec2(ui.available_width(), 4.0),
                 );
                 ui.painter()
                     .rect_filled(bar, CornerRadius::ZERO, theme::WARN);
@@ -407,7 +405,7 @@ fn draw(ui: &mut egui::Ui, info: &EndInfo, details_open: &mut bool) -> Drawn {
                         {
                             choice = Some(EndChoice::SaveMetricsAndClose);
                         }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             if lost {
                                 if widgets::primary_button(ui, "Reconnect", 34.0).clicked() {
@@ -423,7 +421,7 @@ fn draw(ui: &mut egui::Ui, info: &EndInfo, details_open: &mut bool) -> Drawn {
                     });
                 });
         });
-    if ui.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)) {
+    if ui.input(|i| i.key_pressed(kit::Key::Escape) || i.key_pressed(kit::Key::Enter)) {
         choice = Some(EndChoice::Done);
     }
     Drawn {
@@ -438,46 +436,40 @@ fn draw(ui: &mut egui::Ui, info: &EndInfo, details_open: &mut bool) -> Drawn {
 /// all because it is what a bug report is made of. The window follows the disclosure
 /// ([`EndApp::follow_content`]); past [`REASON_MAX_HEIGHT`] the chain scrolls, so even
 /// an unbounded one cannot push the footer off the bottom.
-fn technical_details(ui: &mut egui::Ui, technical: &str, open: &mut bool) {
-    // No animation: the window is re-sized to whatever this lays out, and an animated
-    // open would drag the window through a dozen intermediate heights on its way.
-    ui.style_mut().animation_time = 0.0;
-    let header = egui::CollapsingHeader::new(
-        egui::RichText::new("Technical details")
+fn technical_details(ui: &mut kit::Ui, technical: &str, open: &mut bool) {
+    let header = kit::CollapsingHeader::new(
+        kit::RichText::new("Technical details")
             .font(theme::sans(12.0))
             .color(theme::TEXT_MUTED),
     )
-    .id_salt("end_dialog_technical")
-    .open(Some(*open))
+    .open(*open)
     .show(ui, |ui| {
-        egui::ScrollArea::vertical()
+        kit::ScrollArea::vertical()
             .max_height(REASON_MAX_HEIGHT)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(technical)
+                    kit::RichText::new(technical)
                         .font(theme::mono(11.0))
                         .color(theme::TEXT_MUTED),
                 );
             });
     });
-    // The state is ours, not egui's (`.open(Some(..))` forces what it draws), so the
-    // click has to be applied here or the disclosure never moves.
     if header.header_response.clicked() {
         *open = !*open;
     }
 }
 
-fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
+fn stat(ui: &mut kit::Ui, label: &str, value: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.label(
-            egui::RichText::new(label)
+            kit::RichText::new(label)
                 .font(theme::sans_medium(11.0))
                 .color(theme::TEXT_DIM),
         );
         ui.label(
-            egui::RichText::new(value)
+            kit::RichText::new(value)
                 .font(theme::mono(15.0))
                 .color(theme::TEXT_PRIMARY),
         );
@@ -522,7 +514,7 @@ mod tests {
     /// text it drew with the rect that text is *visible* in — the galley clipped to its
     /// own clip rect, so text a scroll area has scrolled out of view is not counted as
     /// having overflowed the window.
-    fn frame(size: [f32; 2], info: &EndInfo) -> Vec<(String, egui::Rect)> {
+    fn frame(size: [f32; 2], info: &EndInfo) -> Vec<(String, kit::Rect)> {
         frame_with_details(size, info, false)
     }
 
@@ -531,13 +523,12 @@ mod tests {
         size: [f32; 2],
         info: &EndInfo,
         details_open: bool,
-    ) -> Vec<(String, egui::Rect)> {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(size[0], size[1]),
+    ) -> Vec<(String, kit::Rect)> {
+        let ctx = theme::context();
+        let input = kit::RawInput {
+            screen_rect: Some(kit::Rect::from_min_size(
+                kit::pos2(0.0, 0.0),
+                kit::vec2(size[0], size[1]),
             )),
             ..Default::default()
         };
@@ -549,24 +540,12 @@ mod tests {
             choice = draw(ui, info, &mut open).choice;
         });
         let mut texts = Vec::new();
-        for clipped in &output.shapes {
-            if let egui::epaint::Shape::Text(t) = &clipped.shape {
-                let size = t.galley.size();
-                let min_x = match t.galley.job.halign {
-                    egui::Align::LEFT => t.pos.x,
-                    egui::Align::Center => t.pos.x - size.x / 2.0,
-                    egui::Align::RIGHT => t.pos.x - size.x,
-                };
-                let visible = egui::Rect::from_min_size(egui::pos2(min_x, t.pos.y), size)
-                    .intersect(clipped.clip_rect);
-                if visible.is_positive() {
-                    texts.push((t.galley.text().to_owned(), visible));
-                }
+        for t in output.texts {
+            let visible = t.rect.intersect(t.clip);
+            if visible.is_positive() {
+                texts.push((t.text, visible));
             }
         }
-        // Consumed before the asserts: FullOutput's destructor panics on unapplied
-        // deltas, which would turn a plain assert failure into a SIGABRT.
-        output.drop_without_applying_deltas();
         assert!(choice.is_none(), "an untouched end dialog made a choice");
         texts
     }
@@ -577,8 +556,8 @@ mod tests {
     /// Only the overflow half of the fit is asserted. The window height is floored at
     /// the mock's designed size, so a short message legitimately leaves background
     /// below it.
-    fn assert_fits(texts: &[(String, egui::Rect)], size: [f32; 2]) {
-        let window = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(size[0], size[1]));
+    fn assert_fits(texts: &[(String, kit::Rect)], size: [f32; 2]) {
+        let window = kit::Rect::from_min_size(kit::pos2(0.0, 0.0), kit::vec2(size[0], size[1]));
         for (text, rect) in texts {
             assert!(
                 window.contains_rect(*rect),

@@ -1627,7 +1627,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let detail = diag_detail.clone();
                 let metrics_dir = settings.diagnostics.metrics_dir.clone();
                 let mut window_state = mdrdp::diag::cache::CacheWindow::new();
-                Box::new(move |ui: &mut egui::Ui| {
+                Box::new(move |ui: &mut mdrdp::ui::kit::Ui| {
                     let slots_snapshot = slots.snapshot();
                     let cache = stats.snapshot().cache;
                     let action = window_state.ui(
@@ -1651,7 +1651,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let name = display_name.clone();
                 let detail = diag_detail.clone();
                 let metrics_dir = settings.diagnostics.metrics_dir.clone();
-                Box::new(move |ui: &mut egui::Ui| {
+                Box::new(move |ui: &mut mdrdp::ui::kit::Ui| {
                     let snapshot = stats.snapshot();
                     let action = mdrdp::diag::latency::ui_with_session(
                         ui,
@@ -1712,7 +1712,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     Connected::Rdp(established) => established.report.total_ms,
                     Connected::Native(_) => 0.0,
                 };
-                Box::new(move |ui: &mut egui::Ui| {
+                Box::new(move |ui: &mut mdrdp::ui::kit::Ui| {
                     let elapsed_ms =
                         u64::try_from(session_started.elapsed().as_millis()).unwrap_or(u64::MAX);
                     let snapshot = build_channels_snapshot(

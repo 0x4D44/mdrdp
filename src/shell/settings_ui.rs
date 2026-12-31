@@ -20,11 +20,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::settings::{ClipboardDirection, Settings, StageLogLevel, WindowMode};
 use crate::shell::widgets;
 use crate::trust::KnownHosts;
-use crate::ui::theme;
-use egui::{
-    Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Rect, Response, RichText, Sense,
+use crate::ui::kit::{
+    self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Rect, Response, RichText, Sense,
     Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, pos2, vec2,
 };
+use crate::ui::theme;
 
 // --- geometry (handoff §3) -----------------------------------------------------------
 
@@ -166,10 +166,10 @@ impl SettingsModal {
     }
 
     /// Draw the scrim and the 720×580 modal, and route its input.
-    pub fn ui(&mut self, ctx: &egui::Context, favourites_path: &Path) -> SettingsOutcome {
+    pub fn ui(&mut self, ctx: &kit::Context, favourites_path: &Path) -> SettingsOutcome {
         // Scrim: swallow clicks so the list underneath is inert while Settings is up.
         let screen = ctx.content_rect();
-        egui::Area::new(Id::new("settings-scrim"))
+        kit::Area::new(Id::new("settings-scrim"))
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
                 ui.painter().rect_filled(screen, 0.0, theme::SCRIM);
@@ -177,7 +177,7 @@ impl SettingsModal {
             });
 
         let mut outcome = SettingsOutcome::Open;
-        egui::Area::new(Id::new("settings-modal"))
+        kit::Area::new(Id::new("settings-modal"))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.set_width(MODAL_W);
@@ -202,7 +202,7 @@ impl SettingsModal {
                     });
             });
 
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
             return SettingsOutcome::Cancelled;
         }
         outcome
@@ -287,7 +287,7 @@ impl SettingsModal {
                 .layout(Layout::top_down(Align::Min)),
         );
         pane_ui.spacing_mut().item_spacing.y = ROW_GAP;
-        egui::ScrollArea::vertical()
+        kit::ScrollArea::vertical()
             .id_salt(("settings-pane", self.pane.label()))
             .auto_shrink([false, false])
             .show(&mut pane_ui, |ui| match self.pane {
@@ -378,13 +378,10 @@ impl SettingsModal {
                 .color(theme::TEXT_DIM)
                 .line_height(Some(15.0)),
         );
-        let reveal = foot_ui.add(
-            egui::Label::new(
-                RichText::new("Reveal")
-                    .font(theme::sans(11.0))
-                    .color(theme::ACCENT),
-            )
-            .sense(Sense::click()),
+        let reveal = foot_ui.label(
+            RichText::new("Reveal")
+                .font(theme::sans(11.0))
+                .color(theme::ACCENT),
         );
         if reveal.clicked() {
             reveal_directory(favourites_path);
@@ -1007,7 +1004,7 @@ fn text_input(ui: &mut Ui, id: &str, value: &mut String, width: f32, enabled: bo
     let edit = TextEdit::singleline(value)
         .id(id)
         .font(font)
-        .margin(egui::Margin::ZERO)
+        .margin(kit::Margin::ZERO)
         .frame(Frame::NONE)
         .text_color(if enabled {
             theme::TEXT_PRIMARY
@@ -1032,7 +1029,7 @@ fn text_input(ui: &mut Ui, id: &str, value: &mut String, width: f32, enabled: bo
     response
 }
 
-fn text_width(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
+fn text_width(ui: &Ui, text: &str, font: kit::FontId) -> f32 {
     ui.fonts_mut(|f| {
         f.layout_no_wrap(text.to_owned(), font, Color32::WHITE)
             .size()
@@ -1395,23 +1392,21 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Run one real egui frame of the modal on the pane it is showing.
+    /// Run one real frame of the modal on the pane it is showing.
     ///
     /// `ui()` cannot be asserted pixel by pixel, but it can be *run*: this lays out and
     /// tessellates the whole modal, which is what catches a bad rect, an id clash, or a
     /// widget placed outside its parent.
     fn frame(m: &mut SettingsModal, path: &Path) -> SettingsOutcome {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        let input = egui::RawInput {
+        let ctx = theme::context();
+        let input = kit::RawInput {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 700.0))),
             ..Default::default()
         };
         let mut outcome = SettingsOutcome::Open;
-        let output = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             outcome = m.ui(ui.ctx(), path);
         });
-        output.drop_without_applying_deltas();
         outcome
     }
 
@@ -1450,24 +1445,20 @@ mod tests {
     fn escape_cancels() {
         let favourites = tmpdir().join("favourites.toml");
         let mut m = SettingsModal::new(Settings::default(), None);
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        let input = egui::RawInput {
+        let ctx = theme::context();
+        let input = kit::RawInput {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 700.0))),
-            events: vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
+            events: vec![kit::Event::Key {
+                key: kit::Key::Escape,
                 pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
+                modifiers: kit::Modifiers::NONE,
             }],
             ..Default::default()
         };
         let mut outcome = SettingsOutcome::Open;
-        let output = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             outcome = m.ui(ui.ctx(), &favourites);
         });
-        output.drop_without_applying_deltas();
         assert_eq!(outcome, SettingsOutcome::Cancelled);
     }
 }

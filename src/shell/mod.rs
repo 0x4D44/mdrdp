@@ -1,6 +1,6 @@
-//! The launcher shell: the 900×700 egui window that fronts mdrdp.
+//! The launcher shell: the 900×700 window that fronts mdrdp.
 //!
-//! Hosted by eframe per the 2026-08-16 HLD; the handoff README in `wrk_docs/` owns
+//! The handoff README in `wrk_docs/` owns
 //! every visual value, read through `crate::ui::theme` tokens. This module carries the
 //! window, the native menus (muda), the connections list, and the process bookkeeping
 //! for spawned sessions. The wizard, settings, and dialogs land in sibling modules as
@@ -21,8 +21,8 @@ use std::process::{Child, Command};
 use std::time::Instant;
 
 use crate::favourites::{Favourite, Favourites, WindowSize};
+use crate::ui::kit::{self, Align2, CornerRadius, Frame, Margin, RichText, Sense, Stroke, vec2};
 use crate::ui::theme;
-use egui::{Align2, CornerRadius, Frame, Margin, RichText, Sense, Stroke, vec2};
 
 /// Fixed shell geometry from the handoff: every window is 900×700 and the chrome rows
 /// sum exactly to 700 (menu strip 30 + content + status bar 38).
@@ -109,8 +109,8 @@ pub struct LauncherApp {
     menu: menus::LauncherMenu,
     settings: crate::settings::Settings,
     settings_path: Option<PathBuf>,
-    /// The About dialog's icon texture, loaded on first use.
-    about_icon: Option<egui::TextureHandle>,
+    /// The About dialog's icon, decoded on first use.
+    about_icon: Option<std::sync::Arc<kit::ColorImage>>,
     /// Set once the Quit dialog has approved closing over running sessions.
     allow_close: bool,
 }
@@ -275,7 +275,7 @@ impl LauncherApp {
     ///
     /// The child owns the socket and the logon (one process per session); its
     /// `--stage-json` stdout drives the modal, so the logon happens exactly once.
-    fn connect(&mut self, index: usize, ctx: &egui::Context) {
+    fn connect(&mut self, index: usize, ctx: &kit::Context) {
         if self.connect_flow.is_some() {
             return; // One connect at a time; the modal owns the screen anyway.
         }
@@ -315,7 +315,7 @@ impl LauncherApp {
     }
 
     /// Drain child events and draw the Connecting modal / failure dialog.
-    fn connect_flow_ui(&mut self, ctx: &egui::Context) {
+    fn connect_flow_ui(&mut self, ctx: &kit::Context) {
         let Some(mut flow) = self.connect_flow.take() else {
             return;
         };
@@ -555,8 +555,8 @@ impl LauncherApp {
         }
     }
 
-    fn handle_menu_events(&mut self, ctx: &egui::Context) {
-        while let Ok(event) = muda::MenuEvent::receiver().try_recv() {
+    fn handle_menu_events(&mut self, ctx: &kit::Context) {
+        while let Ok(event) = self.menu.events.try_recv() {
             match self.menu.action_for(event.id()) {
                 Some(menus::MenuAction::NewConnection) => self.open_wizard(),
                 Some(menus::MenuAction::Settings) => self.open_settings(),
@@ -617,23 +617,23 @@ impl LauncherApp {
                     }
                 }
                 Some(menus::MenuAction::CloseWindow) => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    ctx.send_viewport_cmd(kit::ViewportCommand::Close);
                 }
                 None => {}
             }
         }
     }
 
-    fn handle_keys(&mut self, ctx: &egui::Context) {
+    fn handle_keys(&mut self, ctx: &kit::Context) {
         if self.modal.is_some() || self.wizard.is_some() || self.connect_flow.is_some() {
             return; // Each surface owns its own keys.
         }
         let (enter, up, down, n) = ctx.input(|i| {
             (
-                i.key_pressed(egui::Key::Enter),
-                i.key_pressed(egui::Key::ArrowUp),
-                i.key_pressed(egui::Key::ArrowDown),
-                i.key_pressed(egui::Key::N),
+                i.key_pressed(kit::Key::Enter),
+                i.key_pressed(kit::Key::ArrowUp),
+                i.key_pressed(kit::Key::ArrowDown),
+                i.key_pressed(kit::Key::N),
             )
         });
         let len = self.favourites.len();
@@ -657,15 +657,14 @@ impl LauncherApp {
 
     /// The 30px strip: wordmark only — menu *items* live in the native menu bar on
     /// both platforms (HLD decision 3), so the strip is chrome, not a widget.
-    fn menu_strip(&self, ui: &mut egui::Ui) {
-        egui::Panel::top("menu-strip")
+    fn menu_strip(&self, ui: &mut kit::Ui) {
+        kit::Panel::top("menu-strip")
             .exact_size(MENU_STRIP_H)
             .frame(
                 Frame::new()
                     .fill(theme::BG_CHROME)
                     .inner_margin(Margin::symmetric(10, 0)),
             )
-            .show_separator_line(false)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.label(
@@ -684,15 +683,14 @@ impl LauncherApp {
             });
     }
 
-    fn status_bar(&self, ui: &mut egui::Ui) {
-        egui::Panel::bottom("status-bar")
+    fn status_bar(&self, ui: &mut kit::Ui) {
+        kit::Panel::bottom("status-bar")
             .exact_size(STATUS_BAR_H)
             .frame(
                 Frame::new()
                     .fill(theme::BG_CHROME)
                     .inner_margin(Margin::symmetric(28, 0)),
             )
-            .show_separator_line(false)
             .show(ui, |ui| {
                 let rect = ui.max_rect();
                 ui.painter().hline(
@@ -706,7 +704,7 @@ impl LauncherApp {
                             .font(theme::mono(11.0))
                             .color(theme::TEXT_DIM),
                     );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                         let n = self.running.len();
                         let caption = match n {
                             1 => "1 session running".to_owned(),
@@ -724,10 +722,10 @@ impl LauncherApp {
 
     // --- connections list -------------------------------------------------------------
 
-    fn connections_page(&mut self, ui: &mut egui::Ui) {
+    fn connections_page(&mut self, ui: &mut kit::Ui) {
         let mut connect_row: Option<usize> = None;
         let mut edit_clicked = false;
-        egui::CentralPanel::default()
+        kit::CentralPanel::default()
             .frame(Frame::new().fill(theme::BG_WINDOW))
             .show(ui, |ui| {
                 // Header: padding 26px 28px 18px.
@@ -756,7 +754,7 @@ impl LauncherApp {
                                     .color(theme::TEXT_MUTED),
                                 );
                             });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
+                            ui.with_layout(kit::Layout::right_to_left(kit::Align::Max), |ui| {
                                 ui.spacing_mut().item_spacing.x = 10.0;
                                 if widgets::primary_button(ui, "New connection", 32.0).clicked() {
                                     self.open_wizard();
@@ -782,7 +780,7 @@ impl LauncherApp {
                             return;
                         }
                         ui.spacing_mut().item_spacing.y = 8.0;
-                        egui::ScrollArea::vertical().show(ui, |ui| {
+                        kit::ScrollArea::vertical().show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
                             let favourites: Vec<Favourite> =
                                 self.favourites.iter().cloned().collect();
@@ -812,11 +810,11 @@ impl LauncherApp {
     /// One 64px list row, painted to the handoff spec. Returns its click response.
     fn list_row(
         &self,
-        ui: &mut egui::Ui,
+        ui: &mut kit::Ui,
         index: usize,
         f: &Favourite,
         running_since: Option<Instant>,
-    ) -> egui::Response {
+    ) -> kit::Response {
         let selected = self.selected == Some(index);
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
@@ -831,26 +829,26 @@ impl LauncherApp {
             CornerRadius::same(theme::radius::CARD),
             fill,
             Stroke::new(1.0, stroke),
-            egui::StrokeKind::Inside,
+            kit::StrokeKind::Inside,
         );
         if selected {
             // 2px accent left border.
             painter.rect_filled(
-                egui::Rect::from_min_size(rect.min, vec2(2.0, rect.height())),
+                kit::Rect::from_min_size(rect.min, vec2(2.0, rect.height())),
                 CornerRadius::ZERO,
                 theme::ACCENT,
             );
         }
         let left = rect.min.x + 18.0;
         painter.text(
-            egui::pos2(left, rect.min.y + 14.0),
+            kit::pos2(left, rect.min.y + 14.0),
             Align2::LEFT_TOP,
             &f.name,
             theme::sans_medium(14.0),
             theme::TEXT_PRIMARY,
         );
         painter.text(
-            egui::pos2(left, rect.max.y - 14.0),
+            kit::pos2(left, rect.max.y - 14.0),
             Align2::LEFT_BOTTOM,
             row_subtitle(f),
             theme::mono(12.0),
@@ -859,10 +857,10 @@ impl LauncherApp {
         let right = rect.max.x - 18.0;
         match running_since {
             Some(started) => {
-                painter.circle_filled(egui::pos2(right - 3.0, rect.center().y), 3.0, theme::ACCENT);
+                painter.circle_filled(kit::pos2(right - 3.0, rect.center().y), 3.0, theme::ACCENT);
                 let mins = started.elapsed().as_secs() / 60;
                 painter.text(
-                    egui::pos2(right - 14.0, rect.center().y),
+                    kit::pos2(right - 14.0, rect.center().y),
                     Align2::RIGHT_CENTER,
                     format!("connected {mins}m"),
                     theme::mono(11.0),
@@ -871,7 +869,7 @@ impl LauncherApp {
             }
             None => {
                 painter.text(
-                    egui::pos2(right, rect.center().y),
+                    kit::pos2(right, rect.center().y),
                     Align2::RIGHT_CENTER,
                     last_used_caption(f.last_used),
                     theme::mono(11.0),
@@ -883,7 +881,7 @@ impl LauncherApp {
     }
 
     /// The cancelled-first-run state: an empty list that still teaches the CLI path.
-    fn empty_state(&self, ui: &mut egui::Ui) {
+    fn empty_state(&self, ui: &mut kit::Ui) {
         ui.add_space(120.0);
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
@@ -907,11 +905,11 @@ impl LauncherApp {
 
     // --- placeholders until their units land ------------------------------------------
 
-    fn wizard_page(&mut self, ui: &mut egui::Ui) {
+    fn wizard_page(&mut self, ui: &mut kit::Ui) {
         let Some(wizard) = self.wizard.as_mut() else {
             return;
         };
-        let outcome = egui::CentralPanel::default()
+        let outcome = kit::CentralPanel::default()
             .frame(Frame::new().fill(theme::BG_WINDOW))
             .show(ui, |ui| wizard.ui(ui))
             .inner;
@@ -1000,7 +998,7 @@ impl LauncherApp {
         }
     }
 
-    fn modal_ui(&mut self, ctx: &egui::Context) {
+    fn modal_ui(&mut self, ctx: &kit::Context) {
         let Some(mut modal) = self.modal.take() else {
             return;
         };
@@ -1023,7 +1021,7 @@ impl LauncherApp {
             },
             Modal::About => {
                 if self.about_icon.is_none() {
-                    self.about_icon = crate::ui::help::icon_texture(ctx);
+                    self.about_icon = crate::ui::help::icon_picture();
                 }
                 if !dialogs::about(ctx, self.about_icon.as_ref()) {
                     self.modal = Some(modal);
@@ -1097,7 +1095,7 @@ impl LauncherApp {
                     dialogs::QuitAction::Cancel => {}
                     dialogs::QuitAction::QuitAnyway => {
                         self.allow_close = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        ctx.send_viewport_cmd(kit::ViewportCommand::Close);
                     }
                 }
             }
@@ -1105,8 +1103,9 @@ impl LauncherApp {
     }
 }
 
-impl eframe::App for LauncherApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+impl LauncherApp {
+    /// Draw one frame of the whole window and act on its input.
+    fn draw(&mut self, ui: &mut kit::Ui) {
         let ctx = ui.ctx().clone();
         self.prune_running();
         self.handle_menu_events(&ctx);
@@ -1124,11 +1123,8 @@ impl eframe::App for LauncherApp {
 
         // Closing over running sessions is a choice, not a surprise: intercept the
         // close, ask, and only pass it through once Quit anyway has said so.
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.running.is_empty()
-            && !self.allow_close
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if ctx.input(|i| i.close_requested) && !self.running.is_empty() && !self.allow_close {
+            ctx.send_viewport_cmd(kit::ViewportCommand::CancelClose);
             self.modal = Some(Modal::Quit);
         }
 
@@ -1148,34 +1144,16 @@ pub fn run(
     settings_path: Option<PathBuf>,
 ) -> Result<(), String> {
     let icon = crate::ui::help::app_icon();
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size(WINDOW_SIZE)
-        .with_min_inner_size(WINDOW_SIZE)
-        .with_max_inner_size(WINDOW_SIZE)
-        .with_resizable(false)
-        .with_title("mdrdp");
-    if let Some(icon) = icon {
-        viewport = viewport.with_icon(icon);
+    // An unbundled program has a generic Dock tile until it sets one.
+    #[cfg(target_os = "macos")]
+    if let Some(icon) = &icon {
+        crate::dock::set_icon(icon);
     }
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
-    eframe::run_native(
-        "mdrdp",
-        options,
-        Box::new(move |cc| {
-            theme::apply(&cc.egui_ctx);
-            let menu = menus::LauncherMenu::install(cc);
-            Ok(Box::new(LauncherApp::new(
-                favourites,
-                config_path,
-                settings,
-                settings_path,
-                menu,
-            )))
-        }),
-    )
+    crate::ui::host::run("mdrdp", WINDOW_SIZE, icon, |window, ctx| {
+        let menu = menus::LauncherMenu::install(window, ctx);
+        let mut app = LauncherApp::new(favourites, config_path, settings, settings_path, menu);
+        move |ui: &mut kit::Ui| app.draw(ui)
+    })
     .map_err(|e| format!("launcher window failed: {e}"))
 }
 
@@ -1188,7 +1166,7 @@ pub fn run(
 fn spawn_connect(
     name: &str,
     extra_args: &[String],
-    ctx: egui::Context,
+    ctx: kit::Context,
 ) -> Result<(Child, std::sync::mpsc::Receiver<ChildEvent>), String> {
     use std::io::BufRead as _;
     let exe = std::env::current_exe().map_err(|e| format!("cannot find own path: {e}"))?;
@@ -1326,6 +1304,8 @@ mod menus {
 
     use muda::{Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 
+    use crate::ui::kit;
+
     /// What a menu item asks the app to do.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum MenuAction {
@@ -1349,8 +1329,9 @@ mod menus {
     /// The installed launcher menu. Holds the muda objects alive — dropping a `Menu`
     /// tears the native bar down.
     pub struct LauncherMenu {
-        _menu: Menu,
+        _menu: Option<Menu>,
         ids: Vec<(MenuId, MenuAction)>,
+        pub events: std::sync::mpsc::Receiver<muda::MenuEvent>,
     }
 
     impl LauncherMenu {
@@ -1359,7 +1340,7 @@ mod menus {
         /// Launcher menus per the handoff: File · Connection · View · Help. Items the
         /// current build cannot honour yet (Import, sort toggles) are omitted rather
         /// than shipped dead; they arrive with their features.
-        pub fn install(cc: &eframe::CreationContext<'_>) -> LauncherMenu {
+        pub fn install(window: &winit::window::Window, ctx: &kit::Context) -> LauncherMenu {
             let menu = Menu::new();
             let mut ids = Vec::new();
 
@@ -1448,28 +1429,46 @@ mod menus {
 
             #[cfg(target_os = "macos")]
             {
-                let _ = cc;
+                let _ = window;
                 menu.init_for_nsapp();
             }
             #[cfg(target_os = "windows")]
             {
-                // winit's re-export, not eframe's: eframe 0.36 does not re-export
-                // raw_window_handle, and this arm only compiles on Windows, so the
-                // cross-check is the only thing standing between this line and a
-                // broken Windows build.
                 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-                if let Ok(handle) = cc.window_handle()
+                if let Ok(handle) = window.window_handle()
                     && let RawWindowHandle::Win32(h) = handle.as_raw()
                 {
                     let hwnd = h.hwnd.get();
-                    // SAFETY: the HWND comes from the live eframe window on this thread.
+                    // SAFETY: the HWND comes from the live window on this thread.
                     unsafe {
                         let _ = menu.init_for_hwnd(hwnd);
                     }
                 }
             }
 
-            LauncherMenu { _menu: menu, ids }
+            // A choice made while nothing else happens must still wake the window.
+            let (chosen, events) = std::sync::mpsc::channel();
+            let ctx = ctx.clone();
+            muda::MenuEvent::set_event_handler(Some(move |event| {
+                let _ = chosen.send(event);
+                ctx.request_repaint();
+            }));
+
+            LauncherMenu {
+                _menu: Some(menu),
+                ids,
+                events,
+            }
+        }
+
+        /// No menu, for tests: macOS only builds one on the main thread.
+        #[cfg(test)]
+        pub fn none() -> LauncherMenu {
+            LauncherMenu {
+                _menu: None,
+                ids: Vec::new(),
+                events: std::sync::mpsc::channel().1,
+            }
         }
 
         pub fn action_for(&self, id: &MenuId) -> Option<MenuAction> {
@@ -1480,6 +1479,9 @@ mod menus {
         }
     }
 }
+
+#[cfg(test)]
+mod shots;
 
 #[cfg(test)]
 mod tests {

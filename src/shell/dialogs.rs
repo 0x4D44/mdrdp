@@ -8,8 +8,10 @@
 
 use crate::shell::widgets;
 use crate::trust::Fingerprint;
+use crate::ui::kit::{
+    self, Align2, Color32, CornerRadius, Frame, Margin, RichText, Sense, Stroke, vec2,
+};
 use crate::ui::theme;
-use egui::{Align2, Color32, CornerRadius, Frame, Margin, RichText, Sense, Stroke, vec2};
 
 /// What the user asked a connect dialog to do this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,16 +199,16 @@ pub fn progress_fraction(rows: &[StageRow]) -> f32 {
 /// Draw the full-window scrim and a §7 dialog frame; `body` fills the content,
 /// `footer` the chrome strip. Returns whatever the closures produce.
 fn dialog<B, F>(
-    ctx: &egui::Context,
+    ctx: &kit::Context,
     id: &str,
     width: f32,
     danger: bool,
-    body: impl FnOnce(&mut egui::Ui) -> B,
-    footer: impl FnOnce(&mut egui::Ui) -> F,
+    body: impl FnOnce(&mut kit::Ui) -> B,
+    footer: impl FnOnce(&mut kit::Ui) -> F,
 ) -> (B, F) {
     // Scrim: swallow clicks so the list below is inert while the dialog is up.
     let screen = ctx.content_rect();
-    egui::Area::new(egui::Id::new((id, "scrim")))
+    kit::Area::new(kit::Id::new((id, "scrim")))
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             ui.painter().rect_filled(screen, 0.0, theme::SCRIM);
@@ -218,7 +220,7 @@ fn dialog<B, F>(
     } else {
         theme::LINE_STRONG
     };
-    egui::Area::new(egui::Id::new(id))
+    kit::Area::new(kit::Id::new(id))
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
             ui.set_width(width);
@@ -230,7 +232,7 @@ fn dialog<B, F>(
                     ui.set_width(width);
                     if danger {
                         // 4px danger bar across the top.
-                        let bar = egui::Rect::from_min_size(ui.max_rect().min, vec2(width, 4.0));
+                        let bar = kit::Rect::from_min_size(ui.max_rect().min, vec2(width, 4.0));
                         ui.painter().rect_filled(
                             bar,
                             CornerRadius {
@@ -281,7 +283,7 @@ fn dialog<B, F>(
 }
 
 /// The 22px circular danger chip with a `!`, leading an error dialog.
-fn danger_chip(ui: &mut egui::Ui) {
+fn danger_chip(ui: &mut kit::Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
     ui.painter()
         .circle_filled(rect.center(), 11.0, theme::DANGER_BG);
@@ -296,7 +298,7 @@ fn danger_chip(ui: &mut egui::Ui) {
 
 /// The Connecting dialog: stage list, progress bar, elapsed footer, Cancel.
 pub fn connecting(
-    ctx: &egui::Context,
+    ctx: &kit::Context,
     host_label: &str,
     rows: &[StageRow],
     elapsed_ms: u64,
@@ -336,7 +338,7 @@ pub fn connecting(
                         .font(theme::mono(12.0))
                         .color(theme::TEXT_DIM),
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                     if widgets::secondary_button(ui, "Cancel", 34.0).clicked() {
                         action = ConnectDialogAction::Cancel;
                     }
@@ -345,16 +347,16 @@ pub fn connecting(
             action
         },
     );
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
         return ConnectDialogAction::Cancel;
     }
     action
 }
 
-fn stage_row(ui: &mut egui::Ui, row: &StageRow) {
+fn stage_row(ui: &mut kit::Ui, row: &StageRow) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
     let painter = ui.painter();
-    let marker_centre = egui::pos2(rect.min.x + 8.0, rect.center().y);
+    let marker_centre = kit::pos2(rect.min.x + 8.0, rect.center().y);
     match row.status {
         StageStatus::Done => {
             painter.circle_filled(marker_centre, 7.5, theme::ACCENT_TINT);
@@ -381,7 +383,7 @@ fn stage_row(ui: &mut egui::Ui, row: &StageRow) {
     };
     let mut x = rect.min.x + 24.0;
     let name_rect = painter.text(
-        egui::pos2(x, rect.center().y),
+        kit::pos2(x, rect.center().y),
         Align2::LEFT_CENTER,
         &row.name,
         theme::mono(13.0),
@@ -395,7 +397,7 @@ fn stage_row(ui: &mut egui::Ui, row: &StageRow) {
             theme::TEXT_DIM
         };
         painter.text(
-            egui::pos2(x, rect.center().y),
+            kit::pos2(x, rect.center().y),
             Align2::LEFT_CENTER,
             q,
             theme::mono(11.0),
@@ -404,7 +406,7 @@ fn stage_row(ui: &mut egui::Ui, row: &StageRow) {
     }
     if let Some(ms) = row.elapsed_ms {
         painter.text(
-            egui::pos2(rect.max.x, rect.center().y),
+            kit::pos2(rect.max.x, rect.center().y),
             Align2::RIGHT_CENTER,
             format!("{ms} ms"),
             theme::mono(11.0),
@@ -415,7 +417,7 @@ fn stage_row(ui: &mut egui::Ui, row: &StageRow) {
 
 /// The §7 failure dialog matching `failure.kind`. Danger variant only for kinds the
 /// spec frames that way (none of the connect four are; CHANGED-certificate is, later).
-pub fn connect_failed(ctx: &egui::Context, failure: &ConnectFailure) -> ConnectDialogAction {
+pub fn connect_failed(ctx: &kit::Context, failure: &ConnectFailure) -> ConnectDialogAction {
     let (title, sub, primary): (&str, String, &str) = match failure.kind {
         FailureKind::Unreachable => (
             "Could not reach host",
@@ -487,7 +489,7 @@ pub fn connect_failed(ctx: &egui::Context, failure: &ConnectFailure) -> ConnectD
                             .color(theme::TEXT_DIM),
                     );
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     if widgets::primary_button(ui, primary, 34.0).clicked() {
                         action = match failure.kind {
@@ -504,7 +506,7 @@ pub fn connect_failed(ctx: &egui::Context, failure: &ConnectFailure) -> ConnectD
             action
         },
     );
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
         return ConnectDialogAction::Close;
     }
     action
@@ -565,7 +567,7 @@ pub fn colon_fingerprint(hex: &str) -> String {
 
 /// The First-connection (TOFU) dialog: fingerprint card, Pin and connect / Connect
 /// once, and the footnote naming the known_hosts file.
-pub fn first_connection(ctx: &egui::Context, info: &CertPromptInfo) -> CertPromptAction {
+pub fn first_connection(ctx: &kit::Context, info: &CertPromptInfo) -> CertPromptAction {
     let (_, action) = dialog(
         ctx,
         "first-connection",
@@ -611,7 +613,7 @@ pub fn first_connection(ctx: &egui::Context, info: &CertPromptInfo) -> CertPromp
         },
         |ui| {
             let mut action = CertPromptAction::None;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if widgets::primary_button(ui, "Pin and connect", 34.0).clicked() {
                     action = CertPromptAction::PinAndConnect;
@@ -626,7 +628,7 @@ pub fn first_connection(ctx: &egui::Context, info: &CertPromptInfo) -> CertPromp
             action
         },
     );
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
         return CertPromptAction::Reject;
     }
     action
@@ -669,7 +671,7 @@ pub enum CertChangedAction {
 /// The Certificate CHANGED dialog: danger variant. It never accepts the new certificate;
 /// it can only forget the old pin, behind a second press tracked by `confirming`.
 pub fn certificate_changed(
-    ctx: &egui::Context,
+    ctx: &kit::Context,
     failure: &ConnectFailure,
     confirming: &mut bool,
 ) -> CertChangedAction {
@@ -756,7 +758,7 @@ pub fn certificate_changed(
                 {
                     action = CertChangedAction::ForgetPin { host, pin };
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     if widgets::primary_button(ui, "Close", 34.0).clicked() {
                         action = CertChangedAction::Close;
@@ -772,7 +774,7 @@ pub fn certificate_changed(
             action
         },
     );
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
         return CertChangedAction::Close;
     }
     action
@@ -895,11 +897,11 @@ pub enum EditAction {
     Cancel,
 }
 
-fn field_row(ui: &mut egui::Ui, label: &str, value: &mut String, width: f32) {
+fn field_row(ui: &mut kit::Ui, label: &str, value: &mut String, width: f32) {
     ui.horizontal(|ui| {
         ui.add_sized(
             [120.0, 20.0],
-            egui::Label::new(
+            kit::Label::new(
                 RichText::new(label)
                     .font(theme::sans_medium(11.0))
                     .color(theme::TEXT_MUTED),
@@ -907,13 +909,13 @@ fn field_row(ui: &mut egui::Ui, label: &str, value: &mut String, width: f32) {
         );
         ui.add_sized(
             [width, 30.0],
-            egui::TextEdit::singleline(value).font(theme::mono(13.0)),
+            kit::TextEdit::singleline(value).font(theme::mono(13.0)),
         );
     });
 }
 
 /// The Edit connection dialog (§7, 560 wide).
-pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction {
+pub fn edit_connection(ctx: &kit::Context, state: &mut EditState) -> EditAction {
     let (body_action, footer_action) = dialog(
         ctx,
         "edit-connection",
@@ -934,7 +936,7 @@ pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction
             ui.horizontal(|ui| {
                 ui.add_sized(
                     [120.0, 20.0],
-                    egui::Label::new(
+                    kit::Label::new(
                         RichText::new("DISPLAY")
                             .font(theme::sans_medium(11.0))
                             .color(theme::TEXT_MUTED),
@@ -961,7 +963,7 @@ pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction
                 if !state.fullscreen {
                     ui.add_sized(
                         [64.0, 26.0],
-                        egui::TextEdit::singleline(&mut state.width).font(theme::mono(12.0)),
+                        kit::TextEdit::singleline(&mut state.width).font(theme::mono(12.0)),
                     );
                     ui.label(
                         RichText::new("×")
@@ -970,7 +972,7 @@ pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction
                     );
                     ui.add_sized(
                         [64.0, 26.0],
-                        egui::TextEdit::singleline(&mut state.height).font(theme::mono(12.0)),
+                        kit::TextEdit::singleline(&mut state.height).font(theme::mono(12.0)),
                     );
                 }
             });
@@ -978,7 +980,7 @@ pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction
             ui.horizontal(|ui| {
                 ui.add_sized(
                     [120.0, 20.0],
-                    egui::Label::new(
+                    kit::Label::new(
                         RichText::new("PASSWORD")
                             .font(theme::sans_medium(11.0))
                             .color(theme::TEXT_MUTED),
@@ -987,7 +989,7 @@ pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction
                 if state.replace_password {
                     ui.add_sized(
                         [240.0, 30.0],
-                        egui::TextEdit::singleline(&mut *state.new_password)
+                        kit::TextEdit::singleline(&mut state.new_password)
                             .password(true)
                             .font(theme::mono(13.0)),
                     );
@@ -1018,7 +1020,7 @@ pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction
                         .color(theme::DANGER),
                 );
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            ui.with_layout(kit::Layout::right_to_left(kit::Align::Min), |ui| {
                 if widgets::danger_button(ui, "Remove connection", 30.0).clicked() {
                     action = EditAction::Remove;
                 }
@@ -1033,7 +1035,7 @@ pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction
                         .font(theme::sans(11.0))
                         .color(theme::TEXT_DIM),
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     if widgets::primary_button(ui, "Save", 34.0).clicked() {
                         click = FooterClick::Save;
@@ -1046,7 +1048,7 @@ pub fn edit_connection(ctx: &egui::Context, state: &mut EditState) -> EditAction
             click
         },
     );
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
         return EditAction::Cancel;
     }
     match footer_action {
@@ -1087,7 +1089,7 @@ pub enum RemoveAction {
     Cancel,
 }
 
-pub fn remove_connection(ctx: &egui::Context, state: &mut RemoveState) -> RemoveAction {
+pub fn remove_connection(ctx: &kit::Context, state: &mut RemoveState) -> RemoveAction {
     let delete_password_now = state.delete_password;
     let (_, action) = dialog(
         ctx,
@@ -1117,7 +1119,7 @@ pub fn remove_connection(ctx: &egui::Context, state: &mut RemoveState) -> Remove
         },
         |ui| {
             let mut action = RemoveAction::None;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if widgets::danger_button(ui, "Remove", 34.0).clicked() {
                     action = RemoveAction::Remove {
@@ -1131,7 +1133,7 @@ pub fn remove_connection(ctx: &egui::Context, state: &mut RemoveState) -> Remove
             action
         },
     );
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
         return RemoveAction::Cancel;
     }
     action
@@ -1147,7 +1149,7 @@ pub enum QuitAction {
 /// The Quit-with-sessions dialog (§7, 480). Sessions are their own processes and
 /// keep running when the launcher goes; the dialog exists so that is a choice,
 /// not a surprise.
-pub fn quit_with_sessions(ctx: &egui::Context, sessions: &[(String, u32, u64)]) -> QuitAction {
+pub fn quit_with_sessions(ctx: &kit::Context, sessions: &[(String, u32, u64)]) -> QuitAction {
     let (_, action) = dialog(
         ctx,
         "quit-with-sessions",
@@ -1180,7 +1182,7 @@ pub fn quit_with_sessions(ctx: &egui::Context, sessions: &[(String, u32, u64)]) 
         },
         |ui| {
             let mut action = QuitAction::None;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if widgets::danger_button(ui, "Quit anyway", 34.0).clicked() {
                     action = QuitAction::QuitAnyway;
@@ -1192,7 +1194,7 @@ pub fn quit_with_sessions(ctx: &egui::Context, sessions: &[(String, u32, u64)]) 
             action
         },
     );
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
         return QuitAction::Cancel;
     }
     action
@@ -1202,14 +1204,14 @@ pub fn quit_with_sessions(ctx: &egui::Context, sessions: &[(String, u32, u64)]) 
 ///
 /// The content is [`crate::ui::help::about_body`], shared with the session process's
 /// Help ▸ About window so the two can never disagree about what this build is.
-pub fn about(ctx: &egui::Context, icon: Option<&egui::TextureHandle>) -> bool {
+pub fn about(ctx: &kit::Context, icon: Option<&std::sync::Arc<kit::ColorImage>>) -> bool {
     closable(ctx, "about-mdrdp", 440.0, |ui| {
         crate::ui::help::about_body(ui, icon)
     })
 }
 
 /// Keyboard shortcuts: the launcher's own keys, from the shared table.
-pub fn shortcuts(ctx: &egui::Context) -> bool {
+pub fn shortcuts(ctx: &kit::Context) -> bool {
     closable(ctx, "keyboard-shortcuts", 460.0, |ui| {
         ui.label(
             RichText::new("Keyboard shortcuts")
@@ -1222,17 +1224,17 @@ pub fn shortcuts(ctx: &egui::Context) -> bool {
 
 /// A read-only dialog whose only control is Close. Returns `true` once it should go —
 /// the button, or Escape.
-fn closable(ctx: &egui::Context, id: &str, width: f32, body: impl FnOnce(&mut egui::Ui)) -> bool {
+fn closable(ctx: &kit::Context, id: &str, width: f32, body: impl FnOnce(&mut kit::Ui)) -> bool {
     let (_, close) = dialog(ctx, id, width, false, body, |ui| {
         let mut close = false;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
             if widgets::primary_button(ui, "Close", 34.0).clicked() {
                 close = true;
             }
         });
         close
     });
-    close || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+    close || ctx.input(|i| i.key_pressed(kit::Key::Escape))
 }
 
 /// State of the credential dialogs: "No saved password" first, then the prompt.
@@ -1260,7 +1262,7 @@ pub fn keychain_command(account: &str) -> String {
 }
 
 /// The No-saved-password explainer (560) or the Password prompt (480), by state.
-pub fn credential_dialog(ctx: &egui::Context, state: &mut PasswordPromptState) -> PasswordAction {
+pub fn credential_dialog(ctx: &kit::Context, state: &mut PasswordPromptState) -> PasswordAction {
     if !state.entering {
         let command = keychain_command(&state.account);
         let (_, action) = dialog(
@@ -1294,21 +1296,18 @@ pub fn credential_dialog(ctx: &egui::Context, state: &mut PasswordPromptState) -
                                     .font(theme::mono(12.0))
                                     .color(theme::TEXT_SECONDARY),
                             );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if widgets::secondary_button(ui, "Copy", 24.0).clicked() {
-                                        ui.ctx().copy_text(command.clone());
-                                    }
-                                },
-                            );
+                            ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
+                                if widgets::secondary_button(ui, "Copy", 24.0).clicked() {
+                                    ui.ctx().copy_text(command.clone());
+                                }
+                            });
                         });
                     });
                 PasswordAction::None
             },
             |ui| {
                 let mut action = PasswordAction::None;
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     if widgets::primary_button(ui, "Enter password", 34.0).clicked() {
                         action = PasswordAction::Connect; // repurposed: advance to input
@@ -1325,7 +1324,7 @@ pub fn credential_dialog(ctx: &egui::Context, state: &mut PasswordPromptState) -
                 state.entering = true;
                 PasswordAction::None
             }
-            other if ctx.input(|i| i.key_pressed(egui::Key::Escape)) => {
+            other if ctx.input(|i| i.key_pressed(kit::Key::Escape)) => {
                 let _ = other;
                 PasswordAction::Cancel
             }
@@ -1347,7 +1346,7 @@ pub fn credential_dialog(ctx: &egui::Context, state: &mut PasswordPromptState) -
                     .font(theme::sans_semibold(16.0))
                     .color(theme::TEXT_PRIMARY),
             );
-            let edit = egui::TextEdit::singleline(&mut typed)
+            let edit = kit::TextEdit::singleline(&mut typed)
                 .password(true)
                 .font(theme::mono(15.0))
                 .desired_width(f32::INFINITY);
@@ -1368,7 +1367,7 @@ pub fn credential_dialog(ctx: &egui::Context, state: &mut PasswordPromptState) -
         },
         |ui| {
             let mut action = PasswordAction::None;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if widgets::primary_button(ui, "Connect", 34.0).clicked() {
                     action = PasswordAction::Connect;
@@ -1382,10 +1381,10 @@ pub fn credential_dialog(ctx: &egui::Context, state: &mut PasswordPromptState) -
     );
     *state.input = typed;
     state.save = save;
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(kit::Key::Escape)) {
         return PasswordAction::Cancel;
     }
-    if action == PasswordAction::Connect && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+    if action == PasswordAction::Connect && ctx.input(|i| i.key_pressed(kit::Key::Enter)) {
         return PasswordAction::Connect;
     }
     if action == PasswordAction::Connect && state.input.is_empty() {
@@ -1394,7 +1393,7 @@ pub fn credential_dialog(ctx: &egui::Context, state: &mut PasswordPromptState) -
     // Enter in the field also connects.
     if action == PasswordAction::None
         && !state.input.is_empty()
-        && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+        && ctx.input(|i| i.key_pressed(kit::Key::Enter))
     {
         return PasswordAction::Connect;
     }
@@ -1529,15 +1528,15 @@ mod tests {
 
     /// Draw the CHANGED dialog for a few frames, clicking wherever `label` was drawn.
     fn click_changed(
-        ctx: &egui::Context,
+        ctx: &kit::Context,
         failure: &ConnectFailure,
         confirming: &mut bool,
         label: &str,
-    ) -> (CertChangedAction, egui::Pos2) {
-        let mut run = |events: Vec<egui::Event>| {
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
+    ) -> (CertChangedAction, kit::Pos2) {
+        let mut run = |events: Vec<kit::Event>| {
+            let input = kit::RawInput {
+                screen_rect: Some(kit::Rect::from_min_size(
+                    kit::Pos2::ZERO,
                     vec2(900.0, 700.0),
                 )),
                 events,
@@ -1550,24 +1549,19 @@ mod tests {
                     action = next;
                 }
             });
-            let at = output.shapes.iter().find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.galley.text() == label => {
-                    Some(t.visual_bounding_rect().center())
-                }
-                _ => None,
-            });
-            output.drop_without_applying_deltas();
+            let at = output.texts.iter().find(|t| t.text == label);
+            let at = at.map(|t| t.rect.center());
             (action, at)
         };
         run(vec![]); // The first frame only sizes the centred area.
         let at = run(vec![]).1.unwrap_or_else(|| panic!("{label:?} drawn"));
-        let button = |pressed| egui::Event::PointerButton {
+        let button = |pressed| kit::Event::PointerButton {
             pos: at,
-            button: egui::PointerButton::Primary,
+            button: kit::PointerButton::Primary,
             pressed,
-            modifiers: egui::Modifiers::NONE,
+            modifiers: kit::Modifiers::NONE,
         };
-        run(vec![egui::Event::PointerMoved(at)]);
+        run(vec![kit::Event::PointerMoved(at)]);
         run(vec![button(true)]);
         (run(vec![button(false)]).0, at)
     }
@@ -1585,8 +1579,7 @@ mod tests {
                 "b".repeat(64)
             ),
         };
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
+        let ctx = theme::context();
         let mut confirming = false;
         let (action, first) = click_changed(&ctx, &failure, &mut confirming, "Forget old pin…");
         assert_eq!(action, CertChangedAction::None, "one press only arms");

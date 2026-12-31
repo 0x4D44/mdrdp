@@ -1,13 +1,14 @@
 //! Design tokens from the 2026-08-16 UI handoff, as the single vocabulary every
-//! egui screen draws with.
+//! screen draws with.
 //!
 //! The handoff README (`wrk_docs/2026.08.16 - HANDOFF - launcher and diagnostics
 //! UI/README.md`) is the source of record for every value here; screens read these
 //! tokens and never restate a literal, so a colour that needs correcting is corrected
-//! once. Fonts are embedded — egui and iced alike will not reliably find a system
-//! IBM Plex on Windows, so the binary carries its own (OFL; `assets/fonts/OFL.txt`).
+//! once. Fonts are embedded — no system can be relied on to have
+//! IBM Plex, so the binary carries its own (OFL; `assets/fonts/OFL.txt`).
 
-use egui::{Color32, FontFamily, FontId};
+use crate::ui::kit::{Color32, Context, Face, FontId, Palette};
+use std::borrow::Cow;
 
 // --- colour -------------------------------------------------------------------------
 
@@ -85,30 +86,23 @@ pub fn heat(t: f32) -> Color32 {
 
 // --- type ---------------------------------------------------------------------------
 
-/// Named egui font families for the non-default weights. Regular weights map onto the
-/// built-in `Proportional` (Plex Sans) and `Monospace` (Plex Mono) families.
-pub const SANS_MEDIUM: &str = "plex-sans-medium";
-pub const SANS_SEMIBOLD: &str = "plex-sans-semibold";
-pub const MONO_MEDIUM: &str = "plex-mono-medium";
-pub const MONO_SEMIBOLD: &str = "plex-mono-semibold";
-
 pub fn sans(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Proportional)
+    FontId::new(size, Face::Sans)
 }
 pub fn sans_medium(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(SANS_MEDIUM.into()))
+    FontId::new(size, Face::SansMedium)
 }
 pub fn sans_semibold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(SANS_SEMIBOLD.into()))
+    FontId::new(size, Face::SansSemibold)
 }
 pub fn mono(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Monospace)
+    FontId::new(size, Face::Mono)
 }
 pub fn mono_medium(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(MONO_MEDIUM.into()))
+    FontId::new(size, Face::MonoMedium)
 }
 pub fn mono_semibold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(MONO_SEMIBOLD.into()))
+    FontId::new(size, Face::MonoSemibold)
 }
 
 // --- spacing and radii ---------------------------------------------------------------
@@ -124,114 +118,40 @@ pub mod radius {
     pub const TOGGLE_TRACK: u8 = 10;
 }
 
-// --- egui wiring ---------------------------------------------------------------------
+// --- toolkit wiring ------------------------------------------------------------------
 
-/// Register the embedded IBM Plex faces and return egui font definitions.
-///
-/// `Proportional` resolves to Plex Sans 400 and `Monospace` to Plex Mono 400; the
-/// heavier weights are separate named families because egui selects by family, not by
-/// weight. egui's default fonts stay registered underneath as symbol fallback.
-pub fn font_definitions() -> egui::FontDefinitions {
-    use egui::FontData;
-    let mut fonts = egui::FontDefinitions::default();
-    let faces: [(&str, &[u8]); 6] = [
-        (
-            "plex-sans",
-            include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"),
-        ),
-        (
-            SANS_MEDIUM,
-            include_bytes!("../../assets/fonts/IBMPlexSans-Medium.ttf"),
-        ),
-        (
-            SANS_SEMIBOLD,
-            include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
-        ),
-        (
-            "plex-mono",
-            include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf"),
-        ),
-        (
-            MONO_MEDIUM,
-            include_bytes!("../../assets/fonts/IBMPlexMono-Medium.ttf"),
-        ),
-        (
-            MONO_SEMIBOLD,
-            include_bytes!("../../assets/fonts/IBMPlexMono-SemiBold.ttf"),
-        ),
-    ];
-    for (name, bytes) in faces {
-        fonts
-            .font_data
-            .insert(name.to_owned(), FontData::from_static(bytes).into());
-    }
-    // Plex leads each built-in family; egui's defaults remain as symbol fallback.
-    fonts
-        .families
-        .entry(FontFamily::Proportional)
-        .or_default()
-        .insert(0, "plex-sans".to_owned());
-    fonts
-        .families
-        .entry(FontFamily::Monospace)
-        .or_default()
-        .insert(0, "plex-mono".to_owned());
-    for name in [SANS_MEDIUM, SANS_SEMIBOLD, MONO_MEDIUM, MONO_SEMIBOLD] {
-        // Named families: the weight itself, then the same symbol fallback the
-        // built-ins get, so a checkmark in a semibold run still renders.
-        let mut family = vec![name.to_owned()];
-        family.extend(
-            fonts
-                .families
-                .get(&FontFamily::Proportional)
-                .into_iter()
-                .flatten()
-                .skip(1)
-                .cloned(),
-        );
-        fonts.families.insert(FontFamily::Name(name.into()), family);
-    }
-    fonts
-}
+/// The embedded faces, in the order of [`Face`].
+pub const FACES: [Cow<'static, [u8]>; 6] = [
+    Cow::Borrowed(include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf")),
+    Cow::Borrowed(include_bytes!("../../assets/fonts/IBMPlexSans-Medium.ttf")),
+    Cow::Borrowed(include_bytes!(
+        "../../assets/fonts/IBMPlexSans-SemiBold.ttf"
+    )),
+    Cow::Borrowed(include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf")),
+    Cow::Borrowed(include_bytes!("../../assets/fonts/IBMPlexMono-Medium.ttf")),
+    Cow::Borrowed(include_bytes!(
+        "../../assets/fonts/IBMPlexMono-SemiBold.ttf"
+    )),
+];
 
-/// Apply the handoff theme to a context: fonts plus the dark visual style.
-///
-/// Idempotent, and cheap after the first call; both processes call it once per
-/// context at startup.
-pub fn apply(ctx: &egui::Context) {
-    ctx.set_fonts(font_definitions());
-    // One deliberate dark look; the OS light/dark preference does not apply here.
-    ctx.set_theme(egui::Theme::Dark);
-    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
-    style.visuals = visuals();
-    ctx.set_style_of(egui::Theme::Dark, style);
-}
+/// The stock widgets in the handoff's colours. Screens still colour their own widgets
+/// from the tokens; this is for the few that use a stock one.
+const PALETTE: Palette = Palette {
+    text: TEXT_SECONDARY,
+    rest: (BG_RAISED, TEXT_SECONDARY),
+    hovered: (BG_ROW_SELECTED, TEXT_PRIMARY),
+    pressed: (ACCENT_FILL, TEXT_PRIMARY),
+    selected: (ACCENT_FILL, ACCENT),
+    field: BG_CHROME,
+    hover_edge: Color32::from_rgb(150, 150, 150),
+    rule: Color32::from_rgb(60, 60, 60),
+    caret: Color32::from_rgb(192, 222, 255),
+    font: FontId::new(13.0, Face::Sans),
+};
 
-/// The handoff's dark palette as egui visuals. Screens still colour their own
-/// widgets from the tokens; this sets the ambient chrome so anything unstyled
-/// lands close rather than egui-grey.
-pub fn visuals() -> egui::Visuals {
-    let mut v = egui::Visuals::dark();
-    v.override_text_color = Some(TEXT_SECONDARY);
-    v.panel_fill = BG_WINDOW;
-    v.window_fill = BG_WINDOW;
-    v.window_stroke = egui::Stroke::new(1.0, LINE_STRONG);
-    v.extreme_bg_color = BG_CHROME;
-    v.faint_bg_color = BG_RAISED;
-    v.selection.bg_fill = ACCENT_FILL;
-    v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
-    v.hyperlink_color = ACCENT;
-    v.warn_fg_color = WARN;
-    v.error_fg_color = DANGER;
-    v.widgets.noninteractive.bg_fill = BG_WINDOW;
-    v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, TEXT_SECONDARY);
-    v.widgets.inactive.bg_fill = BG_RAISED;
-    v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, TEXT_SECONDARY);
-    v.widgets.hovered.bg_fill = BG_ROW_SELECTED;
-    v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, TEXT_PRIMARY);
-    v.widgets.active.bg_fill = ACCENT_FILL;
-    v.widgets.active.fg_stroke = egui::Stroke::new(1.0, TEXT_PRIMARY);
-    v
+/// A toolkit context that draws with this theme: one for each window.
+pub fn context() -> Context {
+    Context::new(PALETTE)
 }
 
 #[cfg(test)]
@@ -275,37 +195,50 @@ mod tests {
     #[test]
     fn every_embedded_face_parses_as_a_font() {
         // The include_bytes! payloads must be real fonts, not LFS pointers or HTML
-        // error pages — egui would panic at startup on garbage.
-        let fonts = font_definitions();
-        for name in [
-            "plex-sans",
-            SANS_MEDIUM,
-            SANS_SEMIBOLD,
-            "plex-mono",
-            MONO_MEDIUM,
-            MONO_SEMIBOLD,
-        ] {
-            let data = fonts.font_data.get(name).expect(name);
-            assert!(data.font.len() > 10_000, "{name} is suspiciously small");
+        // error pages: the first text drawn would panic on garbage.
+        for (i, data) in FACES.into_iter().enumerate() {
+            assert!(data.len() > 10_000, "face {i} is suspiciously small");
             // TrueType magic: 0x00010000, or 'true'/'OTTO' for variants.
-            let magic = &data.font[..4];
             assert!(
-                matches!(magic, [0x00, 0x01, 0x00, 0x00] | b"true" | b"OTTO"),
-                "{name} does not start with a TrueType magic number"
+                matches!(&data[..4], [0x00, 0x01, 0x00, 0x00] | b"true" | b"OTTO"),
+                "face {i} does not start with a TrueType magic number"
             );
+            let font = mdcanvas::Font::parse(data).unwrap_or_else(|e| panic!("face {i}: {e:?}"));
+            assert!(('!'..='~').all(|c| font.glyph(c).is_some()));
         }
     }
 
     #[test]
-    fn plex_leads_both_builtin_families_with_fallback_behind() {
-        let fonts = font_definitions();
-        let prop = &fonts.families[&FontFamily::Proportional];
-        assert_eq!(prop[0], "plex-sans");
-        assert!(prop.len() > 1, "egui symbol fallback must stay registered");
-        let mono = &fonts.families[&FontFamily::Monospace];
-        assert_eq!(mono[0], "plex-mono");
-        let semibold = &fonts.families[&FontFamily::Name(SANS_SEMIBOLD.into())];
-        assert_eq!(semibold[0], SANS_SEMIBOLD);
-        assert!(semibold.len() > 1, "weights need the symbol fallback too");
+    fn every_face_has_its_own_weight_and_the_system_fills_the_gaps() {
+        let ctx = context();
+        let fonts = [
+            sans(20.0),
+            sans_medium(20.0),
+            sans_semibold(20.0),
+            mono(20.0),
+            mono_medium(20.0),
+            mono_semibold(20.0),
+        ];
+        let input = crate::ui::kit::RawInput::default();
+        let mut widths = Vec::new();
+        ctx.run_ui(input, |ui| {
+            widths = fonts
+                .map(|font| {
+                    let width = |text: &str| {
+                        let text = text.to_owned();
+                        let galley = ui.fonts_mut(|f| f.layout_no_wrap(text, font, ACCENT));
+                        galley.size().x
+                    };
+                    [width("mass"), width("iiii"), width("日本")]
+                })
+                .to_vec();
+        });
+        let [sans, medium, semibold, mono, mono_medium, _] = widths[..] else {
+            panic!("six faces")
+        };
+        assert!(sans[0] < medium[0] && medium[0] < semibold[0], "{widths:?}");
+        assert_eq!(mono[0], mono[1], "mono letters are all as wide");
+        assert_eq!(mono[0], mono_medium[0]);
+        assert!(widths.iter().all(|w| w[2] > 20.0), "{widths:?}");
     }
 }

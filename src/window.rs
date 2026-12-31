@@ -21,6 +21,7 @@
 //! **Security:** the buffer this module touches is session pixels. Nothing here formats,
 //! logs, or serialises pixel data, and nothing should be added that does.
 
+use crate::ui::kit;
 use crate::wake::WakingSender;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -246,13 +247,13 @@ impl AuxKind {
 /// stats handles (`main.rs`). The window module stays ignorant of what they draw;
 /// each returns `true` when its Close control was used and the window should go.
 pub struct DiagnosticsUis {
-    pub cache: Box<dyn FnMut(&mut egui::Ui) -> bool>,
-    pub latency: Box<dyn FnMut(&mut egui::Ui) -> bool>,
-    pub channels: Box<dyn FnMut(&mut egui::Ui) -> bool>,
+    pub cache: Box<dyn FnMut(&mut kit::Ui) -> bool>,
+    pub latency: Box<dyn FnMut(&mut kit::Ui) -> bool>,
+    pub channels: Box<dyn FnMut(&mut kit::Ui) -> bool>,
 }
 
 impl DiagnosticsUis {
-    fn ui_for(&mut self, kind: DiagKind) -> &mut Box<dyn FnMut(&mut egui::Ui) -> bool> {
+    fn ui_for(&mut self, kind: DiagKind) -> &mut Box<dyn FnMut(&mut kit::Ui) -> bool> {
         match kind {
             DiagKind::Cache => &mut self.cache,
             DiagKind::Latency => &mut self.latency,
@@ -1438,10 +1439,9 @@ struct SessionApp {
     /// UI bodies for the diagnostics windows, when the caller supplied any.
     diagnostics: Option<DiagnosticsUis>,
     /// Open auxiliary windows. At most one per [`AuxKind`].
-    aux: Vec<(AuxKind, crate::ui::egui_host::AuxWindow)>,
-    /// The About window's icon texture, loaded on its first frame. Belongs to that
-    /// window's egui context, so it is dropped with the window.
-    about_icon: Option<egui::TextureHandle>,
+    aux: Vec<(AuxKind, crate::ui::host::UiWindow)>,
+    /// The About window's icon, decoded on its first frame and dropped with the window.
+    about_icon: Option<Arc<kit::ColorImage>>,
     /// The native session menu bar; its guard detaches the menu before freeing its items.
     menu: Option<session_menu::SessionMenuBar>,
     /// The local playback volume the Session menu adjusts, if the session has audio.
@@ -1661,7 +1661,7 @@ impl SessionApp {
         if self.aux.iter().any(|(k, _)| *k == kind) {
             return;
         }
-        match crate::ui::egui_host::AuxWindow::open(event_loop, kind.title(), kind.size()) {
+        match crate::ui::host::UiWindow::open(event_loop, kind.title(), kind.size()) {
             Ok(win) => {
                 self.aux.push((kind, win));
                 event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + DIAG_REFRESH));
@@ -1673,8 +1673,7 @@ impl SessionApp {
 
     /// Drop the aux window at `pos` and settle the loop's control flow.
     ///
-    /// Every close path goes through here so the About window's texture cannot
-    /// outlive the egui context that owns it.
+    /// Every close path goes through here so the About window's icon goes with it.
     fn close_aux(&mut self, event_loop: &ActiveEventLoop, pos: usize) {
         let (kind, _) = self.aux.remove(pos);
         if kind == AuxKind::About {
@@ -2726,10 +2725,10 @@ impl ApplicationHandler<SessionEvent> for SessionApp {
                     // Cmd+W (Ctrl+W elsewhere) and Escape close every aux window: over
                     // a fullscreen session the window may have no OS titlebar, so the
                     // button must not be the only way out.
-                    let key_closed = |ui: &egui::Ui| {
+                    let key_closed = |ui: &kit::Ui| {
                         ui.input(|i| {
-                            i.key_pressed(egui::Key::Escape)
-                                || (i.modifiers.command && i.key_pressed(egui::Key::W))
+                            i.key_pressed(kit::Key::Escape)
+                                || (i.modifiers.command && i.key_pressed(kit::Key::W))
                         })
                     };
                     match *kind {
@@ -2741,7 +2740,9 @@ impl ApplicationHandler<SessionEvent> for SessionApp {
                                     close |= key_closed(ui);
                                 });
                             }
-                            None => win.redraw(|_| {}),
+                            None => {
+                                win.redraw(|_| {});
+                            }
                         },
                         AuxKind::About => {
                             let icon = &mut self.about_icon;

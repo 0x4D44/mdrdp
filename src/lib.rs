@@ -26,6 +26,7 @@ pub mod logging;
 pub mod metrics;
 pub mod microphone;
 pub mod native;
+pub mod platform;
 pub mod presence;
 pub mod present;
 pub mod probe;

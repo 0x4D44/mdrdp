@@ -1,11 +1,11 @@
-//! Shared egui widgets drawn to the handoff's shared-chrome spec.
+//! Shared widgets drawn to the handoff's shared-chrome spec.
 //!
 //! Every screen builds its buttons and captions from here so the chrome cannot drift
 //! between screens; sizes come in as parameters only where the handoff itself varies
 //! them (38px buttons on screens, 34px in dialogs, 32px in the list header).
 
+use crate::ui::kit::{self, Color32, CornerRadius, Response, RichText, Sense, Stroke, Ui, vec2};
 use crate::ui::theme;
-use egui::{Color32, CornerRadius, Response, RichText, Sense, Stroke, Ui, vec2};
 
 /// A filled `accent` primary button: 13px/600 `accent.on`, radius 4.
 pub fn primary_button(ui: &mut Ui, label: &str, height: f32) -> Response {
@@ -34,7 +34,7 @@ fn solid_button(ui: &mut Ui, label: &str, height: f32, fill: Color32, on: Color3
         .rect_filled(rect, CornerRadius::same(theme::radius::INPUT), fill);
     ui.painter().text(
         rect.center(),
-        egui::Align2::CENTER_CENTER,
+        kit::Align2::CENTER_CENTER,
         label,
         theme::sans_semibold(13.0),
         on,
@@ -57,11 +57,11 @@ pub fn secondary_button(ui: &mut Ui, label: &str, height: f32) -> Response {
         rect,
         CornerRadius::same(theme::radius::INPUT),
         Stroke::new(1.0, stroke_color),
-        egui::StrokeKind::Inside,
+        kit::StrokeKind::Inside,
     );
     ui.painter().text(
         rect.center(),
-        egui::Align2::CENTER_CENTER,
+        kit::Align2::CENTER_CENTER,
         label,
         theme::sans(13.0),
         theme::TEXT_SECONDARY,
@@ -69,7 +69,7 @@ pub fn secondary_button(ui: &mut Ui, label: &str, height: f32) -> Response {
     response
 }
 
-fn text_width(ui: &Ui, label: &str, font: egui::FontId) -> f32 {
+fn text_width(ui: &Ui, label: &str, font: kit::FontId) -> f32 {
     ui.fonts_mut(|f| {
         f.layout_no_wrap(label.to_owned(), font, Color32::WHITE)
             .size()

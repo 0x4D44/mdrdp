@@ -18,9 +18,9 @@
 //! (`padding:20px`, gap 14). The 30px menu strip above and the 900×700 window around it
 //! belong to the host.
 
-use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Layout, Painter, Rect, RichText, Sense, Stroke,
-    Ui, UiBuilder, pos2, vec2,
+use crate::ui::kit::{
+    self, Align, Align2, Color32, CornerRadius, FontId, Layout, Painter, Rect, RichText, Sense,
+    Stroke, Ui, UiBuilder, pos2, vec2,
 };
 
 use crate::diag::thousands;
@@ -581,7 +581,7 @@ fn right_sidebar(painter: &Painter, pane: Rect, snapshot: &ChannelsSnapshot) {
         content.width(),
     );
     let note_y = (content.max.y - note.size().y).max(y);
-    painter.galley(pos2(content.min.x, note_y), note, theme::TEXT_DIM);
+    painter.galley(pos2(content.min.x, note_y), note);
 }
 
 /// A "label right-aligned value" sidebar row. Returns its bottom edge.
@@ -629,7 +629,7 @@ fn section_label(painter: &Painter, x: f32, y: f32, text: &str) -> f32 {
         11.0 * LABEL_TRACKING,
     ));
     let h = galley.size().y;
-    painter.galley(pos2(x, y), galley, theme::TEXT_MUTED);
+    painter.galley(pos2(x, y), galley);
     y + h
 }
 
@@ -637,12 +637,12 @@ fn section_label(painter: &Painter, x: f32, y: f32, text: &str) -> f32 {
 ///
 /// The twin of `latency.rs`'s private helper; both belong in `diag/mod.rs` once that
 /// file is not owned by another change in flight.
-fn spaced(text: &str, font: FontId, colour: Color32, spacing: f32) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
+fn spaced(text: &str, font: FontId, colour: Color32, spacing: f32) -> kit::LayoutJob {
+    let mut job = kit::LayoutJob::default();
     job.append(
         text,
         0.0,
-        egui::TextFormat {
+        kit::TextFormat {
             font_id: font,
             color: colour,
             extra_letter_spacing: spacing,
@@ -882,15 +882,14 @@ mod tests {
         );
     }
 
-    /// Run one real egui frame of the window.
+    /// Run one real frame of the window.
     ///
     /// `ui()` cannot be asserted on pixel by pixel, but it can be *run*: this lays out
     /// and tessellates the whole screen, which is what catches a bad rect, a negative
     /// size, or a divide by zero in the bar arithmetic.
     fn frame(snapshot: &ChannelsSnapshot) -> ChannelsAction {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        let input = egui::RawInput {
+        let ctx = theme::context();
+        let input = kit::RawInput {
             // The session's 900×700 diagnostics window, less its 30px menu strip.
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 670.0))),
             ..Default::default()
@@ -898,10 +897,9 @@ mod tests {
         // Seeded with the variant the screen must *not* return, so a closure that never
         // runs cannot pass this test.
         let mut action = ChannelsAction::WriteMetrics;
-        let output = ctx.run_ui(input, |u| {
+        ctx.run_ui(input, |u| {
             action = super::ui(u, snapshot);
         });
-        output.drop_without_applying_deltas();
         action
     }
 
@@ -934,9 +932,8 @@ mod tests {
     /// milliseconds column. Lay out a real frame and assert no two texts intersect.
     #[test]
     fn no_two_texts_overlap_however_long_the_left_hand_strings_run() {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        let input = egui::RawInput {
+        let ctx = theme::context();
+        let input = kit::RawInput {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 670.0))),
             ..Default::default()
         };
@@ -952,23 +949,7 @@ mod tests {
         let output = ctx.run_ui(input, |u| {
             super::ui(u, &snapshot);
         });
-        let mut texts: Vec<Rect> = Vec::new();
-        for clipped in &output.shapes {
-            if let egui::epaint::Shape::Text(t) = &clipped.shape {
-                // `pos` is the halign anchor, not the top-left: a right-aligned
-                // galley's glyphs run leftward from it.
-                let size = t.galley.size();
-                let min_x = match t.galley.job.halign {
-                    egui::Align::LEFT => t.pos.x,
-                    egui::Align::Center => t.pos.x - size.x / 2.0,
-                    egui::Align::RIGHT => t.pos.x - size.x,
-                };
-                texts.push(Rect::from_min_size(pos2(min_x, t.pos.y), size));
-            }
-        }
-        // Consumed before the asserts: FullOutput's destructor panics on unapplied
-        // deltas, which would turn a plain assert failure into a SIGABRT.
-        output.drop_without_applying_deltas();
+        let texts: Vec<Rect> = output.texts.iter().map(|t| t.rect).collect();
         assert!(
             texts.len() >= 10,
             "a populated frame draws many texts; got {}",

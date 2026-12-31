@@ -10,8 +10,9 @@
 //! code that implements it where a constant can, and `window.rs` owns the rest.
 
 use crate::shell::widgets;
+use crate::ui::kit::{self, Frame, Margin, RichText, Stroke, vec2};
 use crate::ui::theme;
-use egui::{Frame, Margin, RichText, Stroke, vec2};
+use std::sync::Arc;
 
 /// The rows of the About dialog, under the icon and version line.
 ///
@@ -34,7 +35,7 @@ pub const ABOUT_WINDOW: [f32; 2] = [440.0, 340.0];
 pub const SHORTCUTS_WINDOW: [f32; 2] = [460.0, 260.0];
 
 /// What this platform calls the command modifier. macOS labels it Cmd, everything
-/// else Ctrl, and egui's `modifiers.command` already maps to whichever it is — so a
+/// else Ctrl, and the toolkit's `modifiers.command` already maps to whichever it is — so a
 /// shortcut list that hardcoded one would be wrong on the other platform.
 pub const COMMAND: &str = if cfg!(target_os = "macos") {
     "Cmd"
@@ -119,10 +120,10 @@ pub fn launcher_shortcuts() -> Vec<ShortcutGroup> {
 ///
 /// Body only — the caller supplies the frame, because the launcher draws this inside
 /// a modal and the session process inside a window of its own.
-pub fn about_body(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>) {
+pub fn about_body(ui: &mut kit::Ui, icon: Option<&Arc<kit::ColorImage>>) {
     ui.vertical_centered(|ui| {
         if let Some(icon) = icon {
-            ui.add(egui::Image::new(icon).fit_to_exact_size(vec2(72.0, 72.0)));
+            ui.add(kit::Image::new(icon).fit_to_exact_size(vec2(72.0, 72.0)));
         }
         ui.label(
             RichText::new("mdrdp")
@@ -140,7 +141,7 @@ pub fn about_body(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>) {
         ui.horizontal(|ui| {
             ui.add_sized(
                 [90.0, 18.0],
-                egui::Label::new(
+                kit::Label::new(
                     RichText::new(*label)
                         .font(theme::sans(12.0))
                         .color(theme::TEXT_MUTED),
@@ -156,7 +157,7 @@ pub fn about_body(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>) {
 }
 
 /// The shortcuts content: one heading plus key/meaning rows per group.
-pub fn shortcuts_body(ui: &mut egui::Ui, groups: &[ShortcutGroup]) {
+pub fn shortcuts_body(ui: &mut kit::Ui, groups: &[ShortcutGroup]) {
     for (i, group) in groups.iter().enumerate() {
         if i > 0 {
             ui.add_space(4.0);
@@ -170,7 +171,7 @@ pub fn shortcuts_body(ui: &mut egui::Ui, groups: &[ShortcutGroup]) {
             ui.horizontal(|ui| {
                 ui.add_sized(
                     [150.0, 18.0],
-                    egui::Label::new(
+                    kit::Label::new(
                         RichText::new(&shortcut.keys)
                             .font(theme::mono(12.0))
                             .color(theme::TEXT_PRIMARY),
@@ -194,26 +195,26 @@ pub fn shortcuts_body(ui: &mut egui::Ui, groups: &[ShortcutGroup]) {
 
 /// The session process's Help ▸ About window. `true` once it should close.
 ///
-/// `icon` caches the texture for this window's egui context. It is the *window's*
+/// `icon` caches the texture for this window. It is the *window's*
 /// cache, not the process's: each aux window owns a separate GL context and texture
 /// manager, so a handle outliving its window would draw from a dead one.
-pub fn about_window(ui: &mut egui::Ui, icon: &mut Option<egui::TextureHandle>) -> bool {
+pub fn about_window(ui: &mut kit::Ui, icon: &mut Option<Arc<kit::ColorImage>>) -> bool {
     if icon.is_none() {
-        *icon = icon_texture(ui.ctx());
+        *icon = icon_picture();
     }
     let icon = icon.clone();
     window_shell(ui, |ui| about_body(ui, icon.as_ref()))
 }
 
 /// The session process's Help ▸ Keyboard shortcuts window. `true` once it should close.
-pub fn shortcuts_window(ui: &mut egui::Ui, groups: &[ShortcutGroup]) -> bool {
+pub fn shortcuts_window(ui: &mut kit::Ui, groups: &[ShortcutGroup]) -> bool {
     window_shell(ui, |ui| shortcuts_body(ui, groups))
 }
 
 /// A standalone Help window: §7 body margins over `bg.window`, then the chrome strip
 /// with the Close button. The same shape as the end-of-session dialogs, which is the
 /// point — these windows sit in the same process and must not look like guests.
-fn window_shell(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) -> bool {
+fn window_shell(ui: &mut kit::Ui, body: impl FnOnce(&mut kit::Ui)) -> bool {
     let mut close = false;
     Frame::new()
         .fill(theme::BG_WINDOW)
@@ -244,7 +245,7 @@ fn window_shell(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) -> bool {
                         ui.max_rect().min.y - 14.0,
                         Stroke::new(1.0, theme::LINE_HAIR),
                     );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                         close |= widgets::primary_button(ui, "Close", 34.0).clicked();
                     });
                 });
@@ -252,8 +253,15 @@ fn window_shell(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) -> bool {
     close
 }
 
+/// A decoded icon: straight RGBA, top row first.
+pub struct Icon {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// Decode the embedded app icon. `None` on decode failure — cosmetic, never fatal.
-pub fn app_icon() -> Option<egui::IconData> {
+pub fn app_icon() -> Option<Icon> {
     decode_icon(include_bytes!("../../assets/icon/macos/icon-256.png"))
 }
 
@@ -261,7 +269,7 @@ pub fn app_icon() -> Option<egui::IconData> {
 ///
 /// Shared with `crate::dock`, which composes the Dock tile from a larger cut of the
 /// same art.
-pub fn decode_icon(bytes: &[u8]) -> Option<egui::IconData> {
+pub fn decode_icon(bytes: &[u8]) -> Option<Icon> {
     use mdcodec::png;
 
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -272,21 +280,19 @@ pub fn decode_icon(bytes: &[u8]) -> Option<egui::IconData> {
         return None;
     }
     buf.truncate(info.buffer_size());
-    Some(egui::IconData {
+    Some(Icon {
         rgba: buf,
         width: info.width,
         height: info.height,
     })
 }
 
-/// The app icon as a texture in `ctx`. `None` on decode failure.
-pub fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+/// The app icon as a picture to draw. `None` on decode failure.
+pub fn icon_picture() -> Option<Arc<kit::ColorImage>> {
     let icon = app_icon()?;
-    let image = egui::ColorImage::from_rgba_unmultiplied(
-        [icon.width as usize, icon.height as usize],
-        &icon.rgba,
-    );
-    Some(ctx.load_texture("about-icon", image, egui::TextureOptions::LINEAR))
+    let size = [icon.width as usize, icon.height as usize];
+    let image = kit::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
+    Some(Arc::new(image))
 }
 
 #[cfg(test)]
@@ -390,13 +396,12 @@ mod tests {
     /// overflows a window nobody can resize.
     fn frame(
         size: [f32; 2],
-        mut body: impl FnMut(&mut egui::Ui) -> bool,
-    ) -> Vec<(String, egui::Rect)> {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
+        mut body: impl FnMut(&mut kit::Ui) -> bool,
+    ) -> Vec<(String, kit::Rect)> {
+        let ctx = theme::context();
+        let input = kit::RawInput {
+            screen_rect: Some(kit::Rect::from_min_size(
+                kit::pos2(0.0, 0.0),
                 vec2(size[0], size[1]),
             )),
             ..Default::default()
@@ -408,23 +413,9 @@ mod tests {
             close = body(ui);
         });
         let mut texts = Vec::new();
-        for clipped in &output.shapes {
-            if let egui::epaint::Shape::Text(t) = &clipped.shape {
-                let size = t.galley.size();
-                let min_x = match t.galley.job.halign {
-                    egui::Align::LEFT => t.pos.x,
-                    egui::Align::Center => t.pos.x - size.x / 2.0,
-                    egui::Align::RIGHT => t.pos.x - size.x,
-                };
-                texts.push((
-                    t.galley.text().to_owned(),
-                    egui::Rect::from_min_size(egui::pos2(min_x, t.pos.y), size),
-                ));
-            }
+        for t in output.texts {
+            texts.push((t.text, t.rect));
         }
-        // Consumed before the asserts: FullOutput's destructor panics on unapplied
-        // deltas, which would turn a plain assert failure into a SIGABRT.
-        output.drop_without_applying_deltas();
         assert!(!close, "an untouched Help window asked to close");
         texts
     }
@@ -432,8 +423,8 @@ mod tests {
     /// A non-resizable window has to be sized to its content in *both* directions:
     /// too small clips the Close button off the bottom, too large strands the chrome
     /// strip in mid-air with bare background below it.
-    fn assert_fits(texts: &[(String, egui::Rect)], size: [f32; 2]) {
-        let window = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(size[0], size[1]));
+    fn assert_fits(texts: &[(String, kit::Rect)], size: [f32; 2]) {
+        let window = kit::Rect::from_min_size(kit::pos2(0.0, 0.0), vec2(size[0], size[1]));
         for (text, rect) in texts {
             assert!(
                 window.contains_rect(*rect),
@@ -453,7 +444,7 @@ mod tests {
 
     /// Every drawn text lies within `width`. For the launcher's modal, which grows to
     /// fit its content vertically but is pinned to a fixed width.
-    fn assert_fits_width(texts: &[(String, egui::Rect)], width: f32) {
+    fn assert_fits_width(texts: &[(String, kit::Rect)], width: f32) {
         for (text, rect) in texts {
             assert!(
                 rect.right() <= width,
@@ -507,7 +498,7 @@ mod tests {
         assert_every_row_is_drawn(&texts, &groups);
     }
 
-    fn assert_every_row_is_drawn(texts: &[(String, egui::Rect)], groups: &[ShortcutGroup]) {
+    fn assert_every_row_is_drawn(texts: &[(String, kit::Rect)], groups: &[ShortcutGroup]) {
         let drawn: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
         for group in groups {
             assert!(

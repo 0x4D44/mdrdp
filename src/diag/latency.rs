@@ -10,9 +10,9 @@
 //! beside a 2×2 tile grid) · chart area `flex:1`, `padding:24px`. The 30px menu strip
 //! above and the 900×700 window around it belong to the host.
 
-use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Painter, Rect, RichText,
-    Sense, Stroke, Ui, UiBuilder, pos2, vec2,
+use crate::ui::kit::{
+    self, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Painter, Rect,
+    RichText, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
 };
 
 use crate::diag::{ms1, paint_card, signed_ms1, thousands};
@@ -367,7 +367,7 @@ fn drift_card(painter: &Painter, rect: Rect, stats: &SessionStats) {
         11.0 * 0.08,
     ));
     let label_h = label.size().y;
-    painter.galley(pos2(x, rect.min.y + 18.0), label, theme::TEXT_MUTED);
+    painter.galley(pos2(x, rect.min.y + 18.0), label);
 
     let value_top = rect.min.y + 18.0 + label_h + 6.0;
     let value_rect = match stats.latency.drift_us() {
@@ -405,7 +405,7 @@ fn drift_card(painter: &Painter, rect: Rect, stats: &SessionStats) {
         theme::TEXT_DIM,
         rect.width() - 40.0,
     );
-    painter.galley(pos2(x, value_rect.max.y + 6.0), sub, theme::TEXT_DIM);
+    painter.galley(pos2(x, value_rect.max.y + 6.0), sub);
 }
 
 fn tile(painter: &Painter, rect: Rect, label: &str, value: Option<u32>, colour: Color32) {
@@ -450,7 +450,7 @@ fn chart(ui: &mut Ui, stats: &SessionStats) -> LatencyAction {
         11.0 * 0.14,
     ));
     let label_h = label.size().y;
-    painter.galley(inner.min, label, theme::TEXT_MUTED);
+    painter.galley(inner.min, label);
 
     let model = plot_model(stats, inner.width() - PLOT_PAD * 2.0);
     legend(painter, inner, label_h, &model);
@@ -479,7 +479,7 @@ fn chart(ui: &mut Ui, stats: &SessionStats) -> LatencyAction {
                         .font(theme::mono(11.0))
                         .color(theme::TEXT_DIM),
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                     if widgets::secondary_button(ui, "Write metrics JSON", FOOTER_H).clicked() {
                         action = LatencyAction::WriteMetrics;
                     }
@@ -563,12 +563,12 @@ fn reference_line(
 }
 
 /// A single run of text with letter spacing, which [`Painter::text`] cannot express.
-fn spaced(text: &str, font: FontId, colour: Color32, spacing: f32) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
+fn spaced(text: &str, font: FontId, colour: Color32, spacing: f32) -> kit::LayoutJob {
+    let mut job = kit::LayoutJob::default();
     job.append(
         text,
         0.0,
-        egui::TextFormat {
+        kit::TextFormat {
             font_id: font,
             color: colour,
             extra_letter_spacing: spacing,

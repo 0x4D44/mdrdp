@@ -18,9 +18,9 @@
 
 use std::time::Instant;
 
-use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Layout, Painter, Pos2, Rect, RichText, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+use crate::ui::kit::{
+    self, Align, Align2, Color32, CornerRadius, FontId, Layout, Painter, Pos2, Rect, RichText,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
 };
 
 use crate::diag::thousands;
@@ -568,7 +568,7 @@ impl CacheWindow {
         );
         if region.height() > 0.0 {
             let mut child = ui.new_child(UiBuilder::new().max_rect(region));
-            egui::ScrollArea::vertical()
+            kit::ScrollArea::vertical()
                 .id_salt("cache-grid-scroll")
                 .max_height(region.height())
                 .auto_shrink([false, false])
@@ -583,7 +583,7 @@ impl CacheWindow {
         let font = theme::sans(12.0);
         let widths: Vec<f32> = Metric::ALL
             .iter()
-            .map(|m| text_width(ui, m.label(), font.clone()) + 22.0)
+            .map(|m| text_width(ui, m.label(), font) + 22.0)
             .collect();
         let track_w = widths.iter().sum::<f32>() + 3.0 * (Metric::ALL.len() as f32 - 1.0) + 6.0;
         let track = Rect::from_min_size(row.min, vec2(track_w, TRACK_H));
@@ -715,7 +715,7 @@ impl CacheWindow {
         let divider_x = high_rect.max.x + 14.0;
         painter.vline(
             divider_x,
-            egui::Rangef::new(cy - 7.0, cy + 7.0),
+            kit::Rangef::new(cy - 7.0, cy + 7.0),
             Stroke::new(1.0, theme::LINE_HAIR),
         );
         let chip = Rect::from_min_size(
@@ -962,7 +962,7 @@ fn headline_band(ui: &mut Ui, cache: &CacheStats) {
         (text.width() - PAD_X * 2.0).max(1.0),
     );
     let top = text.center().y - galley.size().y / 2.0;
-    painter.galley(pos2(text.min.x + PAD_X, top), galley, theme::TEXT_MUTED);
+    painter.galley(pos2(text.min.x + PAD_X, top), galley);
 }
 
 fn band_cell(
@@ -981,7 +981,7 @@ fn band_cell(
         11.0 * 0.08,
     ));
     let label_bottom = cell.min.y + 18.0 + galley.size().y;
-    painter.galley(pos2(x, cell.min.y + 18.0), galley, theme::TEXT_MUTED);
+    painter.galley(pos2(x, cell.min.y + 18.0), galley);
     let value_rect = painter.text(
         pos2(x, label_bottom + 3.0),
         Align2::LEFT_TOP,
@@ -1043,7 +1043,7 @@ fn legend_bar(painter: &Painter, bar: Rect, metric: Metric) {
         );
         return;
     }
-    // A gradient, one pixel column at a time: egui has no gradient brush, and 210 rects
+    // A gradient, one pixel column at a time: the toolkit has no gradient brush, and 210 rects
     // once per frame is not worth a mesh.
     let steps = bar.width().max(1.0) as usize;
     for i in 0..steps {
@@ -1072,7 +1072,7 @@ fn section_header(
         11.0 * 0.14,
     ));
     let height = galley.size().y;
-    painter.galley(pos2(left, y), galley, theme::TEXT_MUTED);
+    painter.galley(pos2(left, y), galley);
     if let Some((text, colour)) = state {
         painter.text(
             pos2(right, y + height / 2.0),
@@ -1114,7 +1114,7 @@ fn value_row(
 
 fn divider(painter: &Painter, left: f32, right: f32, y: f32) -> f32 {
     painter.hline(
-        egui::Rangef::new(left, right),
+        kit::Rangef::new(left, right),
         y + SIDE_GAP - 0.5,
         Stroke::new(1.0, theme::LINE_HAIR),
     );
@@ -1163,12 +1163,12 @@ fn codec_bar(
 }
 
 /// A single run of text with letter spacing, which [`Painter::text`] cannot express.
-fn spaced(text: &str, font: FontId, colour: Color32, spacing: f32) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
+fn spaced(text: &str, font: FontId, colour: Color32, spacing: f32) -> kit::LayoutJob {
+    let mut job = kit::LayoutJob::default();
     job.append(
         text,
         0.0,
-        egui::TextFormat {
+        kit::TextFormat {
             font_id: font,
             color: colour,
             extra_letter_spacing: spacing,

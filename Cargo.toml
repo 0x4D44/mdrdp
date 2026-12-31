@@ -7,19 +7,9 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/0x4d44/mdrdp"
 
 [dependencies]
-ab_glyph = "0.2.32"
 arboard = "3"
 ironrdp = { version = "0.17.0", features = ["connector", "session", "svc", "dvc", "graphics", "cliprdr", "displaycontrol"] }
 cpal = "0.16"
-eframe = { version = "0.36", default-features = false, features = [
-    "glow",
-    "default_fonts",
-] }
-egui = "0.36"
-egui-winit = "0.36"
-egui_glow = { version = "0.36", features = ["winit"] }
-glutin = "0.32"
-glutin-winit = "0.5"
 muda = "0.19"
 ironrdp-blocking = "0.10.0"
 ironrdp-cliprdr = "0.7.0"
@@ -33,6 +23,7 @@ ironrdp-session = "0.11.0"
 ironrdp-svc = "0.8.0"
 keyring = "4.1.6"
 # Ours, no dependencies of their own: see wrk_docs/2026.12.30 - HLD - Removing third-party crates.md
+mdcanvas = { path = "crates/mdcanvas" }
 mdcodec = { path = "crates/mdcodec" }
 mdcrypt = { path = "crates/mdcrypt" }
 mdhash = { path = "crates/mdhash" }

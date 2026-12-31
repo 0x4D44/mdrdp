@@ -226,12 +226,10 @@ Indented lines below the first are detail: kept for lookup, never injected.
   "cannot update the lock file … because --locked was passed". Refresh it in the same commit:
   `cargo metadata --manifest-path tools/latency-spike/viewer/Cargo.toml --offline --format-version 1`.
 
-- eframe sets the macOS Dock icon for you; a raw-winit window gets the generic "exec" tile (`dock::set_label`).
+- A raw-winit window gets the generic "exec" Dock tile on macOS until you set one (`dock::set_icon`, `dock::set_label`).
   macOS gives an unbundled executable a placeholder tile unless something calls
-  `-[NSApplication setApplicationIconImage:]`. eframe makes that call from
-  `ViewportBuilder::with_icon`, so the launcher always looked right — the session window is
-  raw winit and never did. The fix composes the tile in portable Rust (icon + a hostname pill
-  rasterised with ab_glyph) and hands AppKit one RGBA buffer, so the layout and the pixels are
+  `-[NSApplication setApplicationIconImage:]`; winit does not.
+  A session's tile is composed in portable Rust (icon + a hostname pill), which hands AppKit one RGBA buffer, so the layout and the pixels are
   unit-testable. Build the rep from raw RGBA, never from PNG: some macOS builds load an
   arbitrary libpng for `NSImage`-from-PNG and SIGBUS (egui#7155). `NSBitmapImageRep` does not
   copy the planes, and the Dock re-renders whenever it likes, so the buffer must outlive the call.
@@ -318,12 +316,12 @@ Indented lines below the first are detail: kept for lookup, never injected.
   restarting the CREATOR, which owns the device's lifetime and makes the driver republish. Cause-specific
   remediation matters here because the wrong remedy is worse than none.
 
-- `with_resizable(false)` blocks only the USER: `request_inner_size` still resizes, so a fixed dialog can follow its content (`egui_host::resize_to`).
+- `with_resizable(false)` blocks only the USER: `request_inner_size` still resizes, so a fixed dialog can follow its content (`ui::host::UiWindow::resize_to`).
   Verified live on macOS 2026-08-19 — the Session-lost dialog opens at its measured
   closed height and grows when the Technical details disclosure opens. Two things make
-  it behave: hold the disclosure's open state yourself rather than in egui's memory (so
+  it behave: hold the disclosure's open state yourself rather than in the toolkit's memory (so
   the dialog stays a pure function of what it is told, and a test can render both
-  states), and set `animation_time = 0` for it, or the window is dragged through a
+  states), and never animate it, or the window is dragged through a
   dozen intermediate heights on the way open.
 
 - Installing the OpenSSH capability REWRITES any firewall rule sharing its name back to Private; give ours its own (`hostscripts::setup_ssh`).
@@ -352,7 +350,7 @@ Indented lines below the first are detail: kept for lookup, never injected.
   Aux windows are `with_resizable(false)`, so overflow is not a scrollbar — it is content
   drawn past an edge nobody can move. An IronRDP failure chain wraps to ten lines and pushed
   the whole footer off the 300 px Session-lost dialog. Two halves to the fix: run one headless
-  `egui::Context::run_ui` pass at the fixed width and open at the height the content used, and
+  `kit::Context::run_ui` pass at the fixed width and open at the height the content used, and
   cap the unbounded part so the total cannot run off a display. A fit test only proves this if
   it clips each galley to its own clip rect — otherwise a scroll area reads as overflow.
 

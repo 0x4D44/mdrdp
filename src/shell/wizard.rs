@@ -93,11 +93,11 @@ impl std::fmt::Display for FormError {
 
 impl std::error::Error for FormError {}
 
-use crate::ui::theme;
-use egui::{
-    Align2, Color32, CornerRadius, Frame, Id, Margin, Rect, Response, RichText, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
+use crate::ui::kit::{
+    self, Align2, Color32, CornerRadius, Frame, Id, Margin, Rect, Response, RichText, Sense,
+    Stroke, StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
+use crate::ui::theme;
 use mdcrypt::Wipe;
 
 // --- geometry, from the handoff ---------------------------------------------------------
@@ -252,7 +252,7 @@ impl Wizard {
     /// Draw the whole page — header, step rail, body, footer — and route its input.
     pub fn ui(&mut self, ui: &mut Ui) -> WizardOutcome {
         let nav = self.footer(ui);
-        egui::CentralPanel::default()
+        kit::CentralPanel::default()
             .frame(Frame::new().fill(theme::BG_WINDOW))
             .show(ui, |ui| {
                 self.header(ui);
@@ -262,8 +262,8 @@ impl Wizard {
 
         let (enter, escape) = ui.input(|i| {
             (
-                i.key_pressed(egui::Key::Enter),
-                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(kit::Key::Enter),
+                i.key_pressed(kit::Key::Escape),
             )
         });
         if escape {
@@ -475,7 +475,7 @@ impl Wizard {
             });
     }
 
-    fn rail_chip(&self, ui: &mut Ui, centre: egui::Pos2, index: usize, current: usize) {
+    fn rail_chip(&self, ui: &mut Ui, centre: kit::Pos2, index: usize, current: usize) {
         let painter = ui.painter();
         let r = CHIP / 2.0;
         match index.cmp(&current) {
@@ -521,14 +521,13 @@ impl Wizard {
     fn footer(&mut self, ui: &mut Ui) -> Nav {
         let step = self.step;
         let mut nav = Nav::None;
-        egui::Panel::bottom("wizard-footer")
+        kit::Panel::bottom("wizard-footer")
             .exact_size(FOOTER_H)
             .frame(
                 Frame::new()
                     .fill(theme::BG_CHROME)
                     .inner_margin(Margin::symmetric(PAGE_PAD_X, 0)),
             )
-            .show_separator_line(false)
             .show(ui, |ui| {
                 let rect = ui.max_rect();
                 ui.painter().hline(
@@ -542,7 +541,7 @@ impl Wizard {
                             .font(theme::sans(13.0))
                             .color(theme::TEXT_DIM),
                     );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(kit::Layout::right_to_left(kit::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
                         let primary = if step == Step::Display {
                             "Save and connect"
@@ -620,7 +619,7 @@ impl Wizard {
             let name_w = (total - 20.0 - PORT_COL_W).max(0.0);
             ui.allocate_ui_with_layout(
                 vec2(name_w, FIELD_SMALL_H + 40.0),
-                egui::Layout::top_down(egui::Align::Min),
+                kit::Layout::top_down(kit::Align::Min),
                 |ui| {
                     labelled_field(
                         ui,
@@ -644,7 +643,7 @@ impl Wizard {
             );
             ui.allocate_ui_with_layout(
                 vec2(PORT_COL_W, FIELD_SMALL_H + 40.0),
-                egui::Layout::top_down(egui::Align::Min),
+                kit::Layout::top_down(kit::Align::Min),
                 |ui| {
                     labelled_field(
                         ui,
@@ -682,7 +681,7 @@ impl Wizard {
             let user_w = (total - 20.0 - DOMAIN_COL_W).max(0.0);
             ui.allocate_ui_with_layout(
                 vec2(user_w, FIELD_H + 40.0),
-                egui::Layout::top_down(egui::Align::Min),
+                kit::Layout::top_down(kit::Align::Min),
                 |ui| {
                     labelled_field(
                         ui,
@@ -706,7 +705,7 @@ impl Wizard {
             );
             ui.allocate_ui_with_layout(
                 vec2(DOMAIN_COL_W, FIELD_H + 40.0),
-                egui::Layout::top_down(egui::Align::Min),
+                kit::Layout::top_down(kit::Align::Min),
                 |ui| {
                     labelled_field(
                         ui,
@@ -776,7 +775,7 @@ impl Wizard {
         let error = self.error;
         let monitor = ui
             .ctx()
-            .input(|i| i.viewport().monitor_size)
+            .input(|i| i.monitor_size)
             .map(|s| (s.x.round() as u32, s.y.round() as u32));
 
         ui.horizontal_top(|ui| {
@@ -1348,7 +1347,7 @@ fn labelled_field(
         edit = edit.hint_text(
             RichText::new(placeholder)
                 .font(theme::mono(size))
-                .color(theme::TEXT_DIM),
+                .color(theme::TEXT_MUTED),
         );
     }
     if reveal_w > 0.0 {
@@ -1538,7 +1537,7 @@ fn terminal_card(ui: &mut Ui, command: &str) {
 }
 
 /// `$ mdrdp …` with the prompt in `accent` and the command in `text.secondary`.
-fn command_line(ui: &mut Ui, at: egui::Pos2, command: &str) {
+fn command_line(ui: &mut Ui, at: kit::Pos2, command: &str) {
     let prompt = "$ ";
     ui.painter().text(
         at,
@@ -1644,7 +1643,7 @@ fn checkbox_row(ui: &mut Ui, checked: &mut bool, label: &[Span<'_>], sub: Option
     });
 }
 
-fn text_width(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
+fn text_width(ui: &Ui, text: &str, font: kit::FontId) -> f32 {
     ui.fonts_mut(|f| {
         f.layout_no_wrap(text.to_owned(), font, Color32::WHITE)
             .size()
@@ -1935,35 +1934,31 @@ mod tests {
         );
     }
 
-    /// Run one real egui frame of the wizard, delivering `events` to it.
+    /// Run one real frame of the wizard, delivering `events` to it.
     ///
     /// `ui()` cannot be asserted on pixel by pixel, but it can be *run*: this lays out
     /// and tessellates the whole page, which is what catches a bad rect, a panel id
     /// clash, or a widget placed outside its parent.
-    fn frame(w: &mut Wizard, events: Vec<egui::Event>) -> WizardOutcome {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        let input = egui::RawInput {
+    fn frame(w: &mut Wizard, events: Vec<kit::Event>) -> WizardOutcome {
+        let ctx = theme::context();
+        let input = kit::RawInput {
             // The launcher's 900×700 window, less its 30px menu strip.
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 670.0))),
             events,
             ..Default::default()
         };
         let mut outcome = WizardOutcome::None;
-        let output = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             outcome = w.ui(ui);
         });
-        output.drop_without_applying_deltas();
         outcome
     }
 
-    fn press(key: egui::Key) -> egui::Event {
-        egui::Event::Key {
+    fn press(key: kit::Key) -> kit::Event {
+        kit::Event::Key {
             key,
-            physical_key: None,
             pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
+            modifiers: kit::Modifiers::NONE,
         }
     }
 
@@ -1972,23 +1967,23 @@ mod tests {
         let mut w = Wizard::new(Some("ano".to_owned()));
         // Step 1 draws. Enter with no host holds the step and names the field.
         assert!(matches!(
-            frame(&mut w, vec![press(egui::Key::Enter)]),
+            frame(&mut w, vec![press(kit::Key::Enter)]),
             WizardOutcome::None
         ));
         assert_eq!(w.step, Step::Destination);
         assert_eq!(w.error, Some(FormError::BlankHost));
 
         w.draft.host = "quench".to_owned();
-        frame(&mut w, vec![press(egui::Key::Enter)]);
+        frame(&mut w, vec![press(kit::Key::Enter)]);
         assert_eq!(w.step, Step::SignIn);
 
         w.password = "typed".to_owned();
-        frame(&mut w, vec![press(egui::Key::Enter)]);
+        frame(&mut w, vec![press(kit::Key::Enter)]);
         assert_eq!(w.step, Step::Display);
 
         // Step 3 draws, and Esc cancels from any step.
         assert!(matches!(
-            frame(&mut w, vec![press(egui::Key::Escape)]),
+            frame(&mut w, vec![press(kit::Key::Escape)]),
             WizardOutcome::Cancelled
         ));
     }

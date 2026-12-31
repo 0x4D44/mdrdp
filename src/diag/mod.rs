@@ -11,9 +11,11 @@
 //! submodules. Colours and fonts come from [`crate::ui::theme`] and are never restated
 //! as literals.
 
+use crate::ui::kit::{
+    Color32, CornerRadius, FontId, LayoutJob, Painter, Pos2, Rangef, Rect, Stroke, StrokeKind,
+    TextWrapping, pos2,
+};
 use crate::ui::theme;
-use egui::text::{LayoutJob, TextWrapping};
-use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rangef, Rect, Stroke, StrokeKind, pos2};
 
 pub mod cache;
 pub mod channels;
@@ -40,7 +42,7 @@ pub fn elided_text(
     job.wrap = TextWrapping::truncate_at_width(width);
     let galley = painter.layout_job(job);
     let size = galley.size();
-    painter.galley(pos2(at.x, at.y - size.y / 2.0), galley, colour);
+    painter.galley(pos2(at.x, at.y - size.y / 2.0), galley);
     at.x + size.x
 }
 
