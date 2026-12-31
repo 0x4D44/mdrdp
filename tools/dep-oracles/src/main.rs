@@ -3,6 +3,8 @@
 //!
 //!     cargo run --release --manifest-path tools/dep-oracles/Cargo.toml
 
+mod fonts;
+
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -210,6 +212,7 @@ fn main() {
     hashes(&mut noise);
     println!("sha1, sha256, md4, md5, hmac-md5, rc4: 20000 random messages agree");
     pngs(&mut noise);
+    fonts::fonts(&mut noise);
 
     let data = noise.bytes(16 << 20);
     let shot = encode(

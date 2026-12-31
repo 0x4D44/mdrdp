@@ -6,9 +6,11 @@ publish = false
 description = "Our replacement crates against the third-party ones they replaced"
 
 [dependencies]
+harfrust = "0.12"
 hmac = "0.12"
 md-5 = "0.10"
 md4 = "0.10"
+mdcanvas = { path = "../../crates/mdcanvas" }
 mdcodec = { path = "../../crates/mdcodec" }
 mdcrypt = { path = "../../crates/mdcrypt" }
 mdhash = { path = "../../crates/mdhash" }
@@ -16,6 +18,7 @@ png = "0.18"
 rc4 = "0.1"
 sha1 = "0.10"
 sha2 = "0.11"
+skrifa = "0.44"
 
 # Standalone, with its own lockfile: these old crates must not enter the client's.
 [workspace]
